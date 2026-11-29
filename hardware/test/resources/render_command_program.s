@@ -39,12 +39,15 @@
 .define FRAG_SHADER_L 0x104
 .define FRAG_SHADER_H 0x105
 .define NUM_VARYINGS 0x106
+.define TILE_OFFSET_X 0x107
+.define TILE_OFFSET_Y 0x108
 .define TILE_WRITE_ADDR_L 0x109
 .define TILE_WRITE_ADDR_H 0x10a
 .define TILE_WRITE_STRIDE 0x10b
 .define TILE_WRITE_START 0x10c
+.define TILE_CLEAR_START 0x10d
 
-.define MAX_CMD 4
+.define MAX_CMD 6
 
 _start:         loadi r1, 0xfffffe00        ; Load control register base address
                 loadi r6, 1024              ; Load stack pointer
@@ -84,6 +87,8 @@ command_table:  .word no_op
                 .word flush_tile
                 .word load_shader_state
                 .word halt
+                .word set_tile_offset
+                .word clear_tile
 
 get_next_word:  lw r0, DMA_STATUS(r1)       ; DMA status
                 nop
@@ -137,3 +142,23 @@ halt:           movei r0, 1
                 jalr r7, r7
 
 halted:         .word 0
+
+set_tile_offset:
+                subi r6, r6, 1
+                sw r7, (r6)                 ; push return address on stack
+                jal r7, get_next_word
+                srli r2, r0, 16
+                sw r2, TILE_OFFSET_X(r1)
+                andi r2, r0, 0xffff
+                sw r2, TILE_OFFSET_Y(r1)
+                lw r7, (r6)                 ; Pop return address from stack
+                addi r6, r6, 1
+                jalr r7, r7
+
+clear_tile:      clear r0
+                 sw r0, TILE_CLEAR_START(r1)
+wait_clear:      lw r2, PIPELINE_FLAGS(r1)   ; Pipeline flags
+                 nop
+                 andi r2, r2, 2              ; Bit 1 is tile writer done
+                 bz r2, wait_clear
+                 jalr r7, r7

@@ -13,6 +13,8 @@ are little endian.
  |   1   | FLUSH_TILE. Write to system memory                                                   |
  |   2   | LOAD_SHADER_STATE.                                                                   |
  |   3   | HALT. Ends current command program                                                   |
+ |   4   | SET_TILE_OFFSET                                                                      |
+ |   5   | CLEAR_TILE                                                                           |
 
 LOAD_SHADER_STATE
 
@@ -29,6 +31,13 @@ FLUSH_TILE
 |  0   | Frame buffer address low                                             |
 |  1   | Frame buffer address high                                            |
 |  2   | Stride                                                               |
+
+SET_TILE_OFFSET
+
+| word | value                                                                |
+|------|----------------------------------------------------------------------|
+|  0   | (offset x << 16) | offset_y                                          |
+
 
 
 The host places packets in a command buffer in memory and tells the command

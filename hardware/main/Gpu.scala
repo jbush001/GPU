@@ -35,11 +35,8 @@ class Gpu(implicit val cfg: GpuConfig) extends Module {
       val value = Vec(cfg.shaderVectorLanes, UInt(32.W))
     }))
 
-    val triangleFinished = Valid(UInt(cfg.triangleIdBits.W))
     val fence = Output(Bool())
-
     val controlBus = Flipped(new ControlBus)
-    val tileWriterDone = Output(Bool())
   })
 
   val controlBusInternal = Wire(new ControlBus)
@@ -77,7 +74,6 @@ class Gpu(implicit val cfg: GpuConfig) extends Module {
     io.controlBus.regWrite.bits,
     commandProcessor.io.controlBus.regWrite.bits)
 
-  io.triangleFinished <> fragShaderConductor.io.triangleFinished
   io.fence := fragShaderConductor.io.fence
 
   triangleSetup.io.controlBus <> controlBusInternal
@@ -111,7 +107,6 @@ class Gpu(implicit val cfg: GpuConfig) extends Module {
 
   tileBuffer.io.flushData <> tileWriter.io.flushData
   tileWriter.io.writePort <> memoryArbiter.io.writePorts(0)
-  io.tileWriterDone := tileWriter.io.done
   rasterizer.io.params <> triangleSetup.io.rasterizerParams
   io.triangleSetupReady := triangleSetup.io.ready
   tileBuffer.io.controlBus <> controlBusInternal

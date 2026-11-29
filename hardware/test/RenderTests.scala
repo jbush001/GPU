@@ -42,8 +42,6 @@ class SimTop(implicit val cfg: GpuConfig) extends Module {
     val controlBus = Flipped(new ControlBus)
 
     val complete = Output(Bool())
-    val tileWriterDone = Output(Bool())
-    val triangleFinished = Valid(UInt(cfg.triangleIdBits.W))
     val fence = Output(Bool())
   })
 
@@ -52,8 +50,6 @@ class SimTop(implicit val cfg: GpuConfig) extends Module {
 
   io.axiSubordinate <> gpu.io.axiSubordinate
   io.fence := gpu.io.fence
-  io.tileWriterDone := gpu.io.tileWriterDone
-  io.triangleFinished <> gpu.io.triangleFinished
   io.triangleSetupReady := gpu.io.triangleSetupReady
 
   val completeReg = RegInit(false.B)
@@ -84,6 +80,8 @@ class RenderTests extends AnyFunSuite with ChiselSim with TestHelpers {
     val Flush = 1
     val LoadShaderState = 2
     val Halt = 3
+    val SetTileOffset = 4
+    val ClearTile = 5
   }
 
   test("texture") {
@@ -206,20 +204,20 @@ class RenderTests extends AnyFunSuite with ChiselSim with TestHelpers {
     enqueueCommandWord(0) // Shader address is 0 for this test.
     enqueueCommandWord(0)
     enqueueCommandWord(varyings.head.length)
+
+    enqueueCommandWord(CommandId.ClearTile)
     submitCommands(dut)
 
     val fbSize = 128
     val framebufferAddress = 0x1000
-    clearTileBuffer(dut) // Initially clear both buffers
 
     for (tileRow <- 0 until fbSize / cfg.tileSizePixels) {
       for (tileColumn <- 0 until fbSize / cfg.tileSizePixels) {
         nextVertexRow = 0
 
-        writeControlReg(dut, ControlRegisterIndex.TileOffsetX,
-          tileColumn * cfg.tileSizePixels)
-        writeControlReg(dut, ControlRegisterIndex.TileOffsetY,
-          tileRow * cfg.tileSizePixels)
+        enqueueCommandWord(CommandId.SetTileOffset)
+        enqueueCommandWord(((tileColumn * cfg.tileSizePixels) << 16) | (tileRow * cfg.tileSizePixels))
+        submitCommands(dut)
 
         var triangleIndex = 0
         while (!dut.io.complete.peek().litToBoolean || triangleIndex * 3 < indices.length) {
@@ -304,18 +302,6 @@ class RenderTests extends AnyFunSuite with ChiselSim with TestHelpers {
     }
 
     nextVertexRow += 3
-
-  }
-
-  def waitForTileWriter(dut: SimTop): Unit = {
-    while (!dut.io.tileWriterDone.peek().litToBoolean) {
-      dut.clock.step()
-    }
-  }
-
-  def clearTileBuffer(dut: SimTop): Unit = {
-    writeControlReg(dut, ControlRegisterIndex.TileClearStart, 0)
-    waitForTileWriter(dut)
   }
 
   def assembleCommandProgram(): Seq[BigInt] = {
