@@ -204,6 +204,7 @@ class CpDma(implicit cfg: GpuConfig) extends Module {
   io.dmaData <> downsizer.io.narrow
 
   // If the FIFO is not empty, don't start a new burst.
+  assert(!(io.startTransfer.valid && readFifo.valid), "Cannot start a new DMA transfer while the read FIFO is not empty")
   io.memReadPort.burst.valid := io.startTransfer.valid && !readFifo.valid
   io.memReadPort.burst.bits.address := io.startTransfer.bits.startAddress
   io.memReadPort.burst.bits.length := io.startTransfer.bits.length
@@ -472,11 +473,11 @@ class CpPipeline extends Module {
 
   if (enableTrace) {
     when (writebackValid) {
-      printf(cf"${exPcReg}%x: r${writebackIndex} = ${writebackData}\n")
+      printf(cf"${exPcReg}%x: r${writebackIndex} = ${writebackData}%x\n")
     }
 
     when (io.mmio.regWrite.valid || isLocalStore) {
-      printf(cf"${idPcReg}%x: mem[${exMemoryAddress}%x] = ${exAluOp2}\n")
+      printf(cf"${idPcReg}%x: mem[${exMemoryAddress}%x] = ${exAluOp2}%x\n")
     }
   }
 }

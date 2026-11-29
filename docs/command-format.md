@@ -9,9 +9,27 @@ are little endian.
 
  | opcode| payload                                                                              |
  |-------|--------------------------------------------------------------------------------------|
- |   0   | No-operation, do nothing, load the next packet                                       |
- |   1   | FLUSH_TILE. Bytes 1-3: destination stride in bytes. Bytes 4-7: destination address   |
- |   2   | LOAD_SHADER_STATE. Bytes 1-3: number of varyings. Bytes 4-7: fragment shader address (low 32 bits; high 32 bits are set to zero) |
+ |   0   | NO_OP. do nothing, load the next packet                                              |
+ |   1   | FLUSH_TILE. Write to system memory                                                   |
+ |   2   | LOAD_SHADER_STATE.                                                                   |
+ |   3   | HALT. Ends current command program                                                   |
+
+LOAD_SHADER_STATE
+
+| word | value                                                                |
+|------|----------------------------------------------------------------------|
+|  0   | Fragment shader address low                                          |
+|  1   | Fragment shader address high                                         |
+|  2   | Number of varyings                                                   |
+
+FLUSH_TILE
+
+| word | value                                                                |
+|------|----------------------------------------------------------------------|
+|  0   | Frame buffer address low                                             |
+|  1   | Frame buffer address high                                            |
+|  2   | Stride                                                               |
+
 
 The host places packets in a command buffer in memory and tells the command
 processor about them using two scratchpad registers, both byte addresses:

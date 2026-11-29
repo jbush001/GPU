@@ -21,90 +21,119 @@
 ; this program busy waits.
 ;
 ; Register usage
-;   r1  Registers base
-;   r2  Packet word 0
-;   r3  Packet word 1
-;   r5  System memory address of current packet start
+;   r1  Registers base (0xfffffe00)
 ;   r6  Stack pointer
 ;   r7  Subroutine return address
 ;
-; Note: loads have a one instruction delay slot.
-;
 
-.define DMA_ADDR_LOW 0
-.define DMA_ADDR_HIGH 1
-.define DMA_LENGTH 2
-.define DMA_STATUS 3
-.define DMA_DATA 4
-.define PIPELINE_FLAGS 5
-.define SCRATCHPAD_0 8
-.define SCRATCHPAD_1 9
-.define TILE_WRITE_ADDR_L 9
-.define TILE_WRITE_ADDR_H 10
-.define TILE_WRITE_STRIDE 11
-.define TILE_WRITE_START 12
+; All of these are offsets from 0xfffffe00
+.define DMA_ADDR_LOW 0x00
+.define DMA_ADDR_HIGH 0x01
+.define DMA_LENGTH 0x02
+.define DMA_STATUS 0x03
+.define DMA_DATA 0x04
+.define PIPELINE_FLAGS 0x05
+.define SCRATCHPAD_0 0x08
+.define SCRATCHPAD_1 0x09
 
-.define CMD_LAST 3
+.define FRAG_SHADER_L 0x104
+.define FRAG_SHADER_H 0x105
+.define NUM_VARYINGS 0x106
+.define TILE_WRITE_ADDR_L 0x109
+.define TILE_WRITE_ADDR_H 0x10a
+.define TILE_WRITE_STRIDE 0x10b
+.define TILE_WRITE_START 0x10c
 
-_start:         loadi r1, 0xfffffe00        ; DMA registers
+.define MAX_CMD 4
+
+_start:         loadi r1, 0xfffffe00        ; Load control register base address
                 loadi r6, 1024              ; Load stack pointer
 
-main_loop:      lw r5, SCRATCHPAD_0(r1)     ; Beginning of ring
-                lw r4, SCRATCHPAD_1(r1)     ; End of ring
+idle_wait:      lw r2, SCRATCHPAD_0(r1)     ; Beginning of ring
+                lw r3, SCRATCHPAD_1(r1)     ; End of ring
                 nop
-                beq r5, r4, main_loop       ; Buffer empty, wait
+                beq r2, r3, idle_wait       ; Buffer empty, wait
 
-                ; Fetch the packet (one 64-bit bus transfer = two words)
-                sw r5, DMA_ADDR_LOW(r1)
                 clear r0
-                sw r0, DMA_ADDR_HIGH(r1)
-                movei r2, 0                 ; One 64-bit transfer minus one
-                sw r2, DMA_LENGTH(r1)       ; DMA length, starts transfer
-wait_dma:       lw r2, DMA_STATUS(r1)       ; DMA status
-                nop
-                bz r2, wait_dma
-                lw r2, DMA_DATA(r1)         ; Packet word 0
-                lw r6, DMA_DATA(r1)         ; Packet word 1
-                nop
+                lea r4, halted
+                sw r0, (r4)                 ; Clear halted flag
 
-                ; Dispatch on packet type (low byte of word 0)
-                andi r4, r2, 255
-                sltui r0, r4, CMD_LAST
-                bz r0, next_packet          ; Out of bounds
-                lw r0, command_table(r4)
-                jalr r7, r0
-next_packet:    addi r5, r5, 8
-                sw r5, SCRATCHPAD_0(r1)     ; Advance start pointer
-                b main_loop
+                sw r2, DMA_ADDR_LOW(r1)     ; Store DMA base
+                sub r0, r3, r2              ; Get command buf size (bytes)
+                srli r0, r0, 3              ; divide by 8 to convert to 64-bit transfers
+                subi r0, r0, 1              ; subtract 1
+                sw r0, DMA_LENGTH(r1)       ; Store DMA length, start transfer
+
+cmd_loop:       lea r0, halted
+                lw r0, (r0)                 ; Read halted flag
+                nop
+                bnz r0, idle_wait           ; Done for now
+
+                jal r7, get_next_word      ; Read command header
+
+                ; Dispatch on packet type (first byte of header)
+                andi r4, r0, 255            ; Mask off type byte
+                sltui r0, r4, MAX_CMD       ; Check if type out of bounds
+                bz r0, next_packet          ; Is out of bounds, skip
+                lw r0, command_table(r4)    ; Get subroutine address from table
+                jalr r7, r0                 ; Call subroutine
+
+next_packet:    b cmd_loop
 
 command_table:  .word no_op
                 .word flush_tile
                 .word load_shader_state
+                .word halt
+
+get_next_word:  lw r0, DMA_STATUS(r1)       ; DMA status
+                nop
+                bz r0, get_next_word        ; wait until available
+                lw r0, DMA_DATA(r1)
+                jalr r7, r7
 
 no_op:          jalr r7, r7
 
 ; Write the color tile buffer to memory and wait for it to complete.
 ;   r2 = packet word 0, r6 = packet word 1
-flush_tile:     loadi r4, 0xffffff00        ; Control registers
-                sw r6, TILE_WRITE_ADDR_L(r4) ; TileWriteAddressL
+flush_tile:     subi r6, r6, 1
+                sw r7, (r6)                 ; push return address on stack
+
+                jal r7, get_next_word
+                sw r0, TILE_WRITE_ADDR_L(r1)
+                jal r7, get_next_word
+                sw r0, TILE_WRITE_ADDR_H(r1)
+                jal r7, get_next_word
+                sw r0, TILE_WRITE_STRIDE(r1)
                 clear r0
-                sw r0, TILE_WRITE_ADDR_H(r4) ; TileWriteAddressH
-                srli r2, r2, 8
-                sw r2, TILE_WRITE_STRIDE(r4)
-                sw r0, TILE_WRITE_START(r4) ; Select color buffer
+                sw r0, TILE_WRITE_START(r1) ; Select color buffer
 wait_flush:     lw r2, PIPELINE_FLAGS(r1)   ; Pipeline flags
                 nop
                 andi r2, r2, 2              ; Bit 1 is tile writer done
                 bz r2, wait_flush
+                lw r7, (r6)                 ; Pop return address from stack
+                addi r6, r6, 1
                 jalr r7, r7
 
 ; Load fragment shader address and varying count.
-;   r2 = packet word 0, r6 = packet word 1
 load_shader_state:
-                loadi r4, 0xffffff00        ; Control registers
-                sw r6, 4(r4)                ; FragmentShaderAddrL
-                clear r0
-                sw r0, 5(r4)                ; FragmentShaderAddrH
-                srli r2, r2, 8
-                sw r2, 6(r4)                ; NumVaryings
+                subi r6, r6, 1
+                sw r7, (r6)                 ; push return address on stack
+                jal r7, get_next_word
+                sw r0, FRAG_SHADER_L(r1)
+                jal r7, get_next_word
+                sw r0, FRAG_SHADER_H(r1)
+                jal r7, get_next_word
+                sw r0, NUM_VARYINGS(r1)
+                lw r7, (r6)                 ; Pop return address from stack
+                addi r6, r6, 1
                 jalr r7, r7
+
+halt:           movei r0, 1
+                lea r4, halted
+                sw r0, (r4)                 ; Set halted flag
+                lw r2, SCRATCHPAD_1(r1)     ; End of ring
+                nop
+                sw r2, SCRATCHPAD_0(r1)     ; Beginning of ring
+                jalr r7, r7
+
+halted:         .word 0

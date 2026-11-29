@@ -24,6 +24,7 @@ import java.io.FileInputStream
 import javax.imageio.ImageIO
 import org.scalatest.funsuite.AnyFunSuite
 import java.nio.file.{Files, Paths}
+import scala.collection.mutable.ArrayBuffer
 import scala.sys.process.{Process, ProcessLogger}
 import shader._
 
@@ -79,8 +80,10 @@ class RenderTests extends AnyFunSuite with ChiselSim with TestHelpers {
   val commandProgram = assembleCommandProgram()
 
   object CommandId {
+    val Nop = 0
     val Flush = 1
     val LoadShaderState = 2
+    val Halt = 3
   }
 
   test("texture") {
@@ -199,8 +202,11 @@ class RenderTests extends AnyFunSuite with ChiselSim with TestHelpers {
 
     loadCommandProgram(dut, commandProgram)
 
-    sendCommand(dut, CommandId.LoadShaderState, varyings.head.length, 0) // Shader address is 0 for this test.
-    waitForCommandsComplete(dut)
+    enqueueCommandWord(CommandId.LoadShaderState)
+    enqueueCommandWord(0) // Shader address is 0 for this test.
+    enqueueCommandWord(0)
+    enqueueCommandWord(varyings.head.length)
+    submitCommands(dut)
 
     val fbSize = 128
     val framebufferAddress = 0x1000
@@ -236,8 +242,11 @@ class RenderTests extends AnyFunSuite with ChiselSim with TestHelpers {
         val tileAddress = framebufferAddress +
           ((fbSize * cfg.tileSizePixels * tileRow) +
             (cfg.tileSizePixels * tileColumn)) * 4
-        sendCommand(dut, CommandId.Flush, fbSize * 4, tileAddress)
-        waitForCommandsComplete(dut)
+        enqueueCommandWord(CommandId.Flush)
+        enqueueCommandWord(tileAddress)
+        enqueueCommandWord(0)
+        enqueueCommandWord(fbSize * 4)
+        submitCommands(dut)
       }
     }
 
@@ -328,7 +337,7 @@ class RenderTests extends AnyFunSuite with ChiselSim with TestHelpers {
   }
 
   var commandBufferBase = 0x12000L
-  var commandBufferEnd = commandBufferBase
+  var commandWords = ArrayBuffer.empty[Int]
 
   def loadCommandProgram(dut: SimTop, program: Seq[BigInt]): Unit = {
     for (word <- program) {
@@ -336,34 +345,37 @@ class RenderTests extends AnyFunSuite with ChiselSim with TestHelpers {
     }
 
     // Start with an empty command buffer: begin (Scratchpad0) == end (Scratchpad1)
-    commandBufferEnd = commandBufferBase
     writeHostRegister(dut, GpuHostRegisters.Scratchpad0, commandBufferBase)
-    writeHostRegister(dut, GpuHostRegisters.Scratchpad1, commandBufferEnd)
-
+    writeHostRegister(dut, GpuHostRegisters.Scratchpad1, commandBufferBase)
     writeHostRegister(dut, GpuHostRegisters.HaltCommandProcessor, 0L)
   }
 
-  /** Append a packet to the command buffer and advance the end pointer so the
-    * command processor will consume it. 'payload' is the type-specific field
-    * in the upper 24 bits of the first word, 'argument' is the second word.
-    */
-  def sendCommand(dut: SimTop, commandType: Int, payload: Int, argument: Long): Unit = {
-    val word0 = (commandType & 0xff).toLong | ((payload.toLong & 0xffffff) << 8)
-    val word1 = argument & 0xffffffffL
-    SimMemAccess.write(dut.clock, dut.io.dap, commandBufferEnd, Seq(word0 | (word1 << 32)))
-    commandBufferEnd += 8
-    writeHostRegister(dut, GpuHostRegisters.Scratchpad1, commandBufferEnd)
+  def enqueueCommandWord(word: Long): Unit = {
+    commandWords += word.toInt
   }
 
-  /** The command processor advances the begin pointer (Scratchpad0) after it
-    * finishes each packet, so the buffer is drained when it reaches the end.
-    */
-  def waitForCommandsComplete(dut: SimTop): Unit = {
-    var cycles = 0
+  def submitCommands(dut: SimTop): Unit = {
+    // Combine 32 bit words into 64-bit writes
+    if (commandWords.length % 2 == 0) {
+      commandWords += CommandId.Nop // Pad out so halt will be the last word in the buffer.
+    }
+
+    commandWords += CommandId.Halt
+    val words64: Seq[Long] = (0 until commandWords.length by 2).map { i =>
+      (commandWords(i).toLong & 0xffffffffL) | ((commandWords(i + 1).toLong & 0xffffffffL) << 32)
+    }
+
+    SimMemAccess.write(dut.clock, dut.io.dap, commandBufferBase, words64)
+    val commandBufferEnd = commandBufferBase + words64.length * 8
+    writeHostRegister(dut, GpuHostRegisters.Scratchpad1, commandBufferEnd)
     while (readHostRegister(dut, GpuHostRegisters.Scratchpad0) != commandBufferEnd) {
       dut.clock.step()
-      cycles += 1
     }
+
+    commandWords.clear()
+
+    // Note: doesn't wrap
+    commandBufferBase = commandBufferEnd
   }
 
   def readHostRegister(dut: SimTop, address: Long): Long = {
