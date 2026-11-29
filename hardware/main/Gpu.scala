@@ -29,14 +29,10 @@ class Gpu(implicit val cfg: GpuConfig) extends Module {
     val axiManager = new Axi4IO
     val axiSubordinate = Flipped(new Axi4LiteIO)
 
-    val triangleSetupReady = Output(Bool())
     val writeVertexParam = Flipped(Valid(new Bundle{
       val column = UInt(cfg.vpmColumnIndexBits.W)
       val value = Vec(cfg.shaderVectorLanes, UInt(32.W))
     }))
-
-    val fence = Output(Bool())
-    val controlBus = Flipped(new ControlBus)
   })
 
   val controlBusInternal = Wire(new ControlBus)
@@ -65,16 +61,8 @@ class Gpu(implicit val cfg: GpuConfig) extends Module {
   commandProcessor.io.triangleSetupReady := triangleSetup.io.ready
   commandProcessor.io.fenceEvent := fragShaderConductor.io.fence
 
-  // XXX this is a placeholder hack: allow the test harness to directly write to the
-  // control bus for now so we can migrate functions to the command processor
-  // incrementally.
-  controlBusInternal.regWrite.valid := (io.controlBus.regWrite.valid ||
-    commandProcessor.io.controlBus.regWrite.valid)
-  controlBusInternal.regWrite.bits := Mux(io.controlBus.regWrite.valid,
-    io.controlBus.regWrite.bits,
-    commandProcessor.io.controlBus.regWrite.bits)
-
-  io.fence := fragShaderConductor.io.fence
+  controlBusInternal.regWrite.valid := commandProcessor.io.controlBus.regWrite.valid
+  controlBusInternal.regWrite.bits := commandProcessor.io.controlBus.regWrite.bits
 
   triangleSetup.io.controlBus <> controlBusInternal
   vertexParameterMem.io.write0 <> io.writeVertexParam
@@ -108,7 +96,6 @@ class Gpu(implicit val cfg: GpuConfig) extends Module {
   tileBuffer.io.flushData <> tileWriter.io.flushData
   tileWriter.io.writePort <> memoryArbiter.io.writePorts(0)
   rasterizer.io.params <> triangleSetup.io.rasterizerParams
-  io.triangleSetupReady := triangleSetup.io.ready
   tileBuffer.io.controlBus <> controlBusInternal
   tileWriter.io.controlBus <> controlBusInternal
   fragShaderConductor.io.writeVaryingCoeff <> triangleSetup.io.writeVaryingCoeff

@@ -79,7 +79,7 @@ indices, not bytes.
 | fffffe02 |  w  | DMA length in 8-byte transfers minus one (0-7)                   |
 | fffffe03 |  r  | DMA Status                                                       |
 | fffffe04 |  r  | DMA data                                                         |
-| fffffe05 |  r  | Pipeline status flags                                            |
+| fffffe05 |  r  | Pipeline status flags<sup>1</sup>                                |
 | fffffe06 |  r  | Fence counter                                                    |
 | fffffe08 | rw  | Scratchpad 0                                                     |
 | fffffe09 | rw  | Scratchpad 1                                                     |
@@ -101,6 +101,13 @@ indices, not bytes.
 | ffffff0e |  w  | Push vertex parameter memory address to triangle setup           |
 | ffffff0f |  w  | Set fence flag on next triangle                                  |
 | ffffff20 |  w  | Start of attribute arrays...                                     |
+
+1. Pipeline status flags:
+
+    | bit | meaning                         |
+    |-----|---------------------------------|
+    |  0  | Triangle setup ready            |
+    |  1  | Tile flush complete             |
 
 Direct memory access (DMA) allows the Command Processor to fetch command
 packets and other data from host memory. To initiate a DMA transfer, the

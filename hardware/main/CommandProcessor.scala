@@ -114,7 +114,7 @@ class CommandProcessor(implicit cfg: GpuConfig) extends Module {
   dma.io.startTransfer.bits.startAddress := dmaStartAddressReg.asUInt
 
   // The register specifies the number of 64-bit bus transfers minus one.
-  dma.io.startTransfer.bits.length := pipeline.io.mmio.regWrite.bits.data(2, 0)
+  dma.io.startTransfer.bits.length := pipeline.io.mmio.regWrite.bits.data(5, 0)
 
   pipeline.io.halt := io.halt
   pipeline.io.loadProgram := io.loadProgram
@@ -192,13 +192,17 @@ class CpDma(implicit cfg: GpuConfig) extends Module {
     val memReadPort = new MemReadPort
     val startTransfer = Flipped(Valid(new Bundle {
       val startAddress = UInt(cfg.busAddressBits.W)
-      val length = UInt(3.W)
+      val length = UInt(6.W)
     }))
 
     val dmaData = Decoupled(UInt(32.W))
   })
 
-  val readFifo = Queue(io.memReadPort.data, entries = 8)
+  // @todo This is a pretty large FIFO because it has to accommodate the largest case
+  // command buffer from our test program. In the future, CpDma should be reworked
+  // to automatically break the transfer into smaller bursts and aggressively
+  // prefetch.
+  val readFifo = Queue(io.memReadPort.data, entries = 64)
   val downsizer = Module(new DecoupledDownsizer)
   downsizer.io.wide <> readFifo
   io.dmaData <> downsizer.io.narrow

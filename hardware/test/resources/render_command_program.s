@@ -33,6 +33,7 @@
 .define DMA_STATUS 0x03
 .define DMA_DATA 0x04
 .define PIPELINE_FLAGS 0x05
+.define FENCE_COUNTER 0x06
 .define SCRATCHPAD_0 0x08
 .define SCRATCHPAD_1 0x09
 
@@ -46,8 +47,10 @@
 .define TILE_WRITE_STRIDE 0x10b
 .define TILE_WRITE_START 0x10c
 .define TILE_CLEAR_START 0x10d
+.define VERTEX_VPM_ADDR 0x10e
+.define FENCE 0x10f
 
-.define MAX_CMD 6
+.define MAX_CMD 7 ; One plus the highest command code
 
 _start:         loadi r1, 0xfffffe00        ; Load control register base address
                 loadi r6, 1024              ; Load stack pointer
@@ -72,7 +75,7 @@ cmd_loop:       lea r0, halted
                 nop
                 bnz r0, idle_wait           ; Done for now
 
-                jal r7, get_next_word      ; Read command header
+                jal r7, get_next_word       ; Read command header
 
                 ; Dispatch on packet type (first byte of header)
                 andi r4, r0, 255            ; Mask off type byte
@@ -89,6 +92,7 @@ command_table:  .word no_op
                 .word halt
                 .word set_tile_offset
                 .word clear_tile
+                .word draw_triangles
 
 get_next_word:  lw r0, DMA_STATUS(r1)       ; DMA status
                 nop
@@ -155,10 +159,42 @@ set_tile_offset:
                 addi r6, r6, 1
                 jalr r7, r7
 
-clear_tile:      clear r0
-                 sw r0, TILE_CLEAR_START(r1)
-wait_clear:      lw r2, PIPELINE_FLAGS(r1)   ; Pipeline flags
-                 nop
-                 andi r2, r2, 2              ; Bit 1 is tile writer done
-                 bz r2, wait_clear
-                 jalr r7, r7
+clear_tile:     clear r0
+                sw r0, TILE_CLEAR_START(r1)
+wait_clear:     lw r2, PIPELINE_FLAGS(r1)   ; Pipeline flags
+                nop
+                andi r2, r2, 2              ; Bit 1 is tile writer done
+                bz r2, wait_clear
+                jalr r7, r7
+
+draw_triangles: subi r6, r6, 1
+                sw r7, (r6)                 ; Push return address on stack
+                lw r4, FENCE_COUNTER(r1)    ; Stash the last fence count
+
+                jal r7, get_next_word       ; Get triangle count
+                move r5, r0                 ; r5 will maintain the count for the rest of this
+triangle_loop:  lw r0, PIPELINE_FLAGS(r1)   ; Pipeline flags
+                nop
+                andi r0, r0, 1              ; Bit 1 is triangle setup ready
+                bz r0, triangle_loop        ; Not ready so wait
+
+                xori r0, r5, 1              ; Is this the last triangle?
+                bnz r0, push_verts
+                movei r0, 1
+                sw r0, FENCE(r1)            ; Set the fence flag
+push_verts:     jal r7, get_next_word       ; Grab vertex 1 address
+                sw r0, VERTEX_VPM_ADDR(r1)  ; Push to triangle setup
+                jal r7, get_next_word       ; Repeat 3 times...
+                sw r0, VERTEX_VPM_ADDR(r1)
+                jal r7, get_next_word
+                sw r0, VERTEX_VPM_ADDR(r1)
+                subi r5, r5, 1              ; Decrement triangle count
+                bnz r5, triangle_loop       ; Keep pushing if triangles left
+
+wait_fence:     lw r0, FENCE_COUNTER(r1)    ; Read current fence count
+                beq r0, r4, wait_fence      ; wait if not received
+
+                lw r7, (r6)                 ; Pop return address from stack
+                addi r6, r6, 1
+                jalr r7, r7
+

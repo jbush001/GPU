@@ -31,41 +31,19 @@ import shader._
 class SimTop(implicit val cfg: GpuConfig) extends Module {
   val io = IO(new Bundle {
     val dap = new DirectAccessPort
-    val triangleSetupReady = Output(Bool())
     val writeVertexParam = Flipped(Valid(new Bundle{
       val column = UInt(cfg.vpmColumnIndexBits.W)
       val value = Vec(cfg.shaderVectorLanes, UInt(32.W))
     }))
 
     val axiSubordinate = Flipped(new Axi4LiteIO)
-
-    val controlBus = Flipped(new ControlBus)
-
-    val complete = Output(Bool())
-    val fence = Output(Bool())
   })
 
   val gpu = Module(new Gpu)
-  val memory = Module(new SimAxiMemory(16384))
+  val memory = Module(new SimAxiMemory(0x4000))
 
   io.axiSubordinate <> gpu.io.axiSubordinate
-  io.fence := gpu.io.fence
-  io.triangleSetupReady := gpu.io.triangleSetupReady
-
-  val completeReg = RegInit(false.B)
-  io.complete := completeReg
-  when (gpu.io.fence) {
-    completeReg := true.B
-  }.elsewhen (io.controlBus.regWrite.valid
-    && io.controlBus.regWrite.bits.address === ControlRegisterIndex.Fence
-    && io.controlBus.regWrite.bits.data(0)) {
-    // Latch completion for the newly requested fence.
-    completeReg := false.B
-  }
-
   gpu.io.writeVertexParam <> io.writeVertexParam
-  gpu.io.controlBus <> io.controlBus
-
   gpu.io.axiManager <> memory.io
   memory.dap <> io.dap
 }
@@ -82,6 +60,7 @@ class RenderTests extends AnyFunSuite with ChiselSim with TestHelpers {
     val Halt = 3
     val SetTileOffset = 4
     val ClearTile = 5
+    val DrawTriangles = 6
   }
 
   test("texture") {
@@ -166,14 +145,6 @@ class RenderTests extends AnyFunSuite with ChiselSim with TestHelpers {
     }
   }
 
-  def writeControlReg(dut: SimTop, address: UInt, data: Int): Unit = {
-    dut.io.controlBus.regWrite.valid.poke(true.B)
-    dut.io.controlBus.regWrite.bits.address.poke(address)
-    dut.io.controlBus.regWrite.bits.data.poke(data)
-    dut.clock.step()
-    dut.io.controlBus.regWrite.valid.poke(false.B)
-  }
-
   def runRenderTest(dut: SimTop, programBytes: Seq[Long], vertices: Seq[(Float, Float, Float)],
                     varyings: Seq[Seq[Float]], indices: Seq[Int]): Unit = {
     val imageData = renderBuffer(dut, programBytes, vertices, varyings, indices)
@@ -191,8 +162,6 @@ class RenderTests extends AnyFunSuite with ChiselSim with TestHelpers {
     }
   }
 
-  var nextVertexRow = 0
-
   def renderBuffer(dut: SimTop, programBytes: Seq[Long], vertices: Seq[(Float, Float, Float)],
     varyings: Seq[Seq[Float]], indices: Seq[Int]): Array[Int] = {
     // Copy shader into memory
@@ -206,83 +175,74 @@ class RenderTests extends AnyFunSuite with ChiselSim with TestHelpers {
     enqueueCommandWord(varyings.head.length)
 
     enqueueCommandWord(CommandId.ClearTile)
-    submitCommands(dut)
 
     val fbSize = 128
     val framebufferAddress = 0x1000
 
+    // In the real configuration, we'd submit indices and the hardware would
+    // take care of fetching and shading vertices. That hardware isn't
+    // implemented yet, so this prepopulates parameter memory and passes memory
+    // pointers into the draw commands.
+
+    var nextVertexRow = 0
+    var nextVertexColumn = 0
+
+    // This is a shadow of what parameter memory will contain.
+    val paramMemory = Array.fill(cfg.shaderVectorLanes, cfg.vpmColumns)(0)
+
     for (tileRow <- 0 until fbSize / cfg.tileSizePixels) {
       for (tileColumn <- 0 until fbSize / cfg.tileSizePixels) {
-        nextVertexRow = 0
-
         enqueueCommandWord(CommandId.SetTileOffset)
-        enqueueCommandWord(((tileColumn * cfg.tileSizePixels) << 16) | (tileRow * cfg.tileSizePixels))
-        submitCommands(dut)
+        enqueueCommandWord(((tileColumn * cfg.tileSizePixels) << 16)
+          | (tileRow * cfg.tileSizePixels))
 
-        var triangleIndex = 0
-        while (!dut.io.complete.peek().litToBoolean || triangleIndex * 3 < indices.length) {
-          if (triangleIndex * 3 < indices.length) {
-            val triangleIndices = (0 until 3).map(i => indices(triangleIndex * 3 + i))
-            val triangleVerts = triangleIndices.map(i => vertices(i))
+        val numTriangles = indices.length / 3
+        enqueueCommandWord(CommandId.DrawTriangles)
+        enqueueCommandWord(numTriangles)
 
-            setUpTriangle(dut, triangleVerts, fbSize, fbSize,
-              triangleIndices.map(i => varyings(i)),
-              triangleIndex >= (indices.length / 3) - 1)
-            triangleIndex += 1
+        for (triangleIndex <- 0 until numTriangles) {
+          val triangleIndices = (0 until 3).map(i => indices(triangleIndex * 3 + i))
+          val triangleVerts = triangleIndices.map(i => vertices(i))
+          val triangleVaryings = triangleIndices.map(i => varyings(i))
+          for (((x, y, w), vi) <- triangleVerts.zipWithIndex) {
+            enqueueCommandWord(nextVertexColumn * cfg.shaderVectorLanes + nextVertexRow)
+            val screenX = (((x + 1.0f) * fbSize * 0.5f).toInt) & 0xffff
+            val screenY = (((1.0f - y) * fbSize * 0.5f).toInt) & 0xffff
+            paramMemory(nextVertexRow)(nextVertexColumn) = (screenX << 16) | screenY
+            paramMemory(nextVertexRow)(nextVertexColumn + 1) = (
+              java.lang.Float.floatToRawIntBits(1.0f / w))
+            for ((value, index) <- triangleVaryings(vi).zipWithIndex) {
+              paramMemory(nextVertexRow)(nextVertexColumn + index + 2) =
+                java.lang.Float.floatToRawIntBits(value)
+            }
+
+            nextVertexRow += 1
+            if (nextVertexRow == cfg.shaderVectorLanes) {
+              nextVertexRow = 0
+              nextVertexColumn += 2 + varyings.head.length
+            }
           }
-
-          dut.clock.step()
         }
 
-        // Flush the tile buffer pipeline
-        dut.clock.step(5)
-
-        val tileAddress = framebufferAddress +
-          ((fbSize * cfg.tileSizePixels * tileRow) +
+        val tileAddress = framebufferAddress + ((fbSize * cfg.tileSizePixels * tileRow) +
             (cfg.tileSizePixels * tileColumn)) * 4
         enqueueCommandWord(CommandId.Flush)
         enqueueCommandWord(tileAddress)
         enqueueCommandWord(0)
         enqueueCommandWord(fbSize * 4)
-        submitCommands(dut)
       }
     }
 
-    SimMemAccess.read(dut.clock, dut.io.dap, framebufferAddress, fbSize * fbSize / 2)
-      .flatMap(word => Seq(word.toInt | 0xff000000, (word >>> 32).toInt | 0xff000000))
-      .toArray
-  }
-
-  def setUpTriangle(dut: SimTop, vertices: Seq[(Float, Float, Float)],
-    fbWidth: Int, fbHeight: Int, varyings: Seq[Seq[Float]],
-    fence: Boolean): Unit = {
-
-    val paramValues = Array.fill(cfg.shaderVectorLanes, cfg.vpmColumns)(0)
-
-    def writeParameter(row: Int, col: Int, value: Long): Unit = {
-      paramValues(row)(col) = value.toInt
-      dut.clock.step()
+    if (nextVertexRow > 0) {
+      nextVertexColumn += 2 + varyings.head.length
     }
 
-    for (((x, y, w), vertex) <- vertices.zipWithIndex) {
-      val screenX = (((x + 1.0f) * fbWidth * 0.5f).toInt) & 0xffff
-      val screenY = (((1.0f - y) * fbHeight * 0.5f).toInt) & 0xffff
-      val baseRow = nextVertexRow + vertex
-      writeParameter(baseRow, 0, (screenX << 16) | screenY)
-      writeParameter(baseRow, 1, java.lang.Float.floatToRawIntBits(1.0f / w) & 0xffffffffL)
-      for ((value, index) <- varyings(vertex).zipWithIndex) {
-        writeParameter(baseRow, index + 2,
-          java.lang.Float.floatToRawIntBits(value) & 0xffffffffL)
-      }
-    }
-
-    // This basically transposes the values and writes as columns in vertex
-    // parameter memory.
+    // Writes as columns in vertex parameter memory.
     dut.io.writeVertexParam.valid.poke(true.B)
-    for (col <- 0 until 2 + varyings.head.length) {
+    for (col <- 0 until nextVertexColumn) {
       dut.io.writeVertexParam.bits.column.poke(col)
       for (row <- 0 until cfg.shaderVectorLanes) {
-        dut.io.writeVertexParam.bits.value(row).poke(paramValues(row)(col))
+        dut.io.writeVertexParam.bits.value(row).poke(paramMemory(row)(col))
       }
 
       dut.clock.step()
@@ -290,19 +250,12 @@ class RenderTests extends AnyFunSuite with ChiselSim with TestHelpers {
 
     dut.io.writeVertexParam.valid.poke(false.B)
 
-    while (!dut.io.triangleSetupReady.peek().litToBoolean) {
-      dut.clock.step()
-    }
-
-    if (fence) {
-      writeControlReg(dut, ControlRegisterIndex.Fence, 1)
-    }
-    for (vertex <- 0 until 3) {
-      writeControlReg(dut, ControlRegisterIndex.VertexVpmAddr, nextVertexRow + vertex)
-    }
-
-    nextVertexRow += 3
+    submitCommands(dut)
+    SimMemAccess.read(dut.clock, dut.io.dap, framebufferAddress, fbSize * fbSize / 2)
+      .flatMap(word => Seq(word.toInt | 0xff000000, (word >>> 32).toInt | 0xff000000))
+      .toArray
   }
+
 
   def assembleCommandProgram(): Seq[BigInt] = {
     val resourceDir = "hardware/test/resources"
@@ -347,6 +300,7 @@ class RenderTests extends AnyFunSuite with ChiselSim with TestHelpers {
     }
 
     commandWords += CommandId.Halt
+
     val words64: Seq[Long] = (0 until commandWords.length by 2).map { i =>
       (commandWords(i).toLong & 0xffffffffL) | ((commandWords(i + 1).toLong & 0xffffffffL) << 32)
     }
