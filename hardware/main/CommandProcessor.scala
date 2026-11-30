@@ -92,6 +92,7 @@ class CommandProcessor(implicit cfg: GpuConfig) extends Module {
     })
   })
 
+  /** Internal MMIO registers for the command processor. */
   object RegAddresses {
     val DmaAddrL = 0xfffffe00L.U
     val DmaAddrH = 0xfffffe01L.U
@@ -186,7 +187,12 @@ class CommandProcessor(implicit cfg: GpuConfig) extends Module {
   pipeline.io.mmio.regReadData := mmioReadResponseReg
 }
 
-/** Reads data from system memory and provides a Decoupled interface. */
+/** Reads data from system memory and provides a Decoupled interface.
+ * @todo Break large transfers into smaller bursts for efficiency. The DMA can
+ *  intelligently perform read ahead.
+ * @todo Add a second channel (with associated registers) to support indirect
+ *  buffers.
+ */
 class CpDma(implicit cfg: GpuConfig) extends Module {
   val io = IO(new Bundle {
     val memReadPort = new MemReadPort
@@ -198,10 +204,8 @@ class CpDma(implicit cfg: GpuConfig) extends Module {
     val dmaData = Decoupled(UInt(32.W))
   })
 
-  // @todo This is a pretty large FIFO because it has to accommodate the largest case
-  // command buffer from our test program. In the future, CpDma should be reworked
-  // to automatically break the transfer into smaller bursts and aggressively
-  // prefetch.
+  // @note This is a pretty large FIFO because it has to accommodate the largest case
+  // command buffer from our test program. This will be reworked.
   val readFifo = Queue(io.memReadPort.data, entries = 64)
   val downsizer = Module(new DecoupledDownsizer)
   downsizer.io.wide <> readFifo
@@ -277,10 +281,10 @@ class CpPipeline extends Module {
   })
 
   val enableTrace = false
-  val dataWidth:          Int = 32
-  val memorySize:         Int = 1024 // words
-  val numRegisters:       Int = 8
-  val imemAddressWidth:   Int = log2Up(memorySize)
+  val memorySize: Int = 1024 // words
+  val dataWidth: Int = 32
+  val numRegisters: Int = 8
+  val imemAddressWidth: Int = log2Up(memorySize)
 
   class Instruction extends Bundle {
     val imm = SInt(18.W)   // 31-14
@@ -288,13 +292,29 @@ class CpPipeline extends Module {
     val rs1 = UInt(3.W)    // 10-8
     val rd  = UInt(3.W)    // 7-5
     val opcode = UInt(5.W) // 4-0
+
+    def isImmediate: Bool = VecInit(CpOpcode.ANDI, CpOpcode.ORI,
+      CpOpcode.XORI, CpOpcode.ADDI, CpOpcode.SUBI, CpOpcode.SLTUI,
+      CpOpcode.SLLI, CpOpcode.SRLI).contains(opcode)
+
+    def getExtendedImm: UInt = imm.pad(dataWidth).asUInt
+
+    def hasAluResult: Bool = VecInit(CpOpcode.AND, CpOpcode.OR,
+      CpOpcode.XOR, CpOpcode.ADD, CpOpcode.SUB, CpOpcode.SLTU,
+      CpOpcode.SLL, CpOpcode.SRL, CpOpcode.ANDI, CpOpcode.ORI,
+      CpOpcode.XORI, CpOpcode.ADDI, CpOpcode.SUBI, CpOpcode.SLTUI,
+      CpOpcode.SLLI, CpOpcode.SRLI, CpOpcode.MOVEI,
+      CpOpcode.MOVEHI).contains(opcode)
+
+    def isLoad: Bool = opcode === CpOpcode.LW
+    def isCall: Bool = VecInit(CpOpcode.JAL, CpOpcode.JALR).contains(opcode)
   }
 
   val internalMem = SyncReadMem(memorySize, UInt(dataWidth.W), SyncReadMem.Undefined)
   val registerFileReg = RegInit(VecInit.fill(numRegisters)(0.U(dataWidth.W)))
   val pcReg = RegInit(0.U(imemAddressWidth.W))
 
-    // This logic handles when the host is loading a program into instruction memory
+    // This logic handles the host loading a program into instruction memory
   val imLoadAddressReg = RegInit(0.U(imemAddressWidth.W))
   when (io.halt) {
     when (io.loadProgram.valid) {
@@ -308,7 +328,7 @@ class CpPipeline extends Module {
 
   val branchTaken = WireInit(false.B)
   val branchPc = WireInit(0.U(imemAddressWidth.W))
-  val writebackIndex = WireInit(0.U(3.W))
+  val writebackIndex = Wire(UInt(log2Up(numRegisters).W))
   val writebackData = WireInit(0.U(dataWidth.W))
   val writebackValid = WireInit(false.B)
 
@@ -347,27 +367,18 @@ class CpPipeline extends Module {
   ///////////////////////////////////////////////////////////////////
   branchPc := idInstructionReg.imm.asUInt(imemAddressWidth - 1, 0)
   val exAluOp1 = bypassOperand(idInstructionReg.rs1, idOperand1Reg)
-  val exOp2IsImm = (idInstructionReg.opcode === CpOpcode.ADDI
-    || idInstructionReg.opcode === CpOpcode.SRLI
-    || idInstructionReg.opcode === CpOpcode.SLLI
-    || idInstructionReg.opcode === CpOpcode.SLTUI
-    || idInstructionReg.opcode === CpOpcode.SUBI
-    || idInstructionReg.opcode === CpOpcode.ANDI
-    || idInstructionReg.opcode === CpOpcode.ORI
-    || idInstructionReg.opcode === CpOpcode.XORI)
-  val exAluOp2 = Mux(exOp2IsImm,
-    idInstructionReg.imm.pad(dataWidth).asUInt,
+  val exAluOp2 = Mux(idInstructionReg.isImmediate,
+    idInstructionReg.getExtendedImm,
     bypassOperand(idInstructionReg.rs2, idOperand2Reg)
   )
 
-  val exMemoryAddress = exAluOp1 + idInstructionReg.imm.pad(dataWidth).asUInt
+  val exMemoryAddress = exAluOp1 + idInstructionReg.getExtendedImm
   val addrIsMmio = exMemoryAddress(31, imemAddressWidth).orR
   io.mmio.regWrite.bits.address := exMemoryAddress
   io.mmio.regWrite.bits.data := exAluOp2
   io.mmio.regWrite.valid := false.B
   io.mmio.regReadAddr.bits := exMemoryAddress
   io.mmio.regReadAddr.valid := false.B
-
 
   val exAluResult = WireInit(0.U(dataWidth.W))
   val exWritebackMmio = WireInit(false.B)
@@ -449,31 +460,18 @@ class CpPipeline extends Module {
   ///////////////////////////////////////////////////////////////////
   // Stage 4: Writeback
   ///////////////////////////////////////////////////////////////////
-  when (exValidReg) {
-    writebackIndex := exInstructionReg.rd
-    switch(exInstructionReg.opcode) {
-      is(CpOpcode.ADD, CpOpcode.ADDI, CpOpcode.SUB, CpOpcode.SUBI,
-        CpOpcode.AND, CpOpcode.ANDI, CpOpcode.OR, CpOpcode.ORI,
-        CpOpcode.SRL, CpOpcode.SRLI, CpOpcode.MOVEHI,
-        CpOpcode.MOVEI, CpOpcode.XOR, CpOpcode.XORI, CpOpcode.SLTU, CpOpcode.SLTUI,
-        CpOpcode.SLL, CpOpcode.SLLI) {
-        writebackData := exAluResultReg
-        writebackValid := true.B
-      }
-      is(CpOpcode.LW) {
-        writebackValid := true.B
-        when (exWritebackMmioReg) {
-          writebackData := io.mmio.regReadData
-        }.otherwise {
-          writebackData := exMemoryResult
-        }
-      }
-      is(CpOpcode.JAL, CpOpcode.JALR) {
-        writebackData := exPcReg + 1.U
-        writebackValid := true.B
-      }
-    }
-  }
+  writebackIndex := exInstructionReg.rd
+  val wbMemLoadResult = Mux(exWritebackMmioReg, io.mmio.regReadData, exMemoryResult)
+
+  writebackValid := exValidReg && (
+    exInstructionReg.hasAluResult || exInstructionReg.isLoad || exInstructionReg.isCall
+  )
+
+  writebackData := Mux1H(Seq(
+    exInstructionReg.hasAluResult -> exAluResultReg,
+    exInstructionReg.isLoad       -> wbMemLoadResult,
+    exInstructionReg.isCall       -> (exPcReg + 1.U)
+  ))
 
   if (enableTrace) {
     when (writebackValid) {
