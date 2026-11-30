@@ -51,18 +51,20 @@ import gpu._
 
     val jobFinished = Valid(UInt(cfg.shaderJobIdBits.W))
 
-    val regRead = Valid(new Bundle {
+    // To FragmentShaderConductor. External special register read request.
+    val extRegRead = Valid(new Bundle {
       val jobId = UInt(cfg.shaderJobIdBits.W)
       val addr = UInt(3.W)
     })
 
-    // This returns data one cycle after a regRead request.
-    val regReadData = Flipped(Valid(Vec(cfg.shaderVectorLanes, UInt(32.W))))
+    // From FragmentShaderConductor. This returns data one cycle after a regRead request.
+    val extRegReadData = Flipped(Valid(Vec(cfg.shaderVectorLanes, UInt(32.W))))
 
-    // If regReadData caused a wait, this will signal when it should wake up
+    // If extRegReadData caused a wait, this will signal when it should wake up
     val ioWakeJob = Flipped(Valid(UInt(cfg.shaderJobIdBits.W)))
 
-    val regWrite = Valid(new Bundle {
+    // To FragmentShaderConductor. External special register write request.
+    val extRegWrite = Valid(new Bundle {
       val jobId = UInt(cfg.shaderJobIdBits.W)
       val addr = UInt(3.W)
       val data = Vec(cfg.shaderVectorLanes, UInt(32.W))
@@ -98,9 +100,9 @@ import gpu._
   instructionFetchStage.io.invalidateICache := io.invalidateICache
 
   instructionDecodeStage.io.decodedInstruction <> executeStage.io.decodedInstruction
-  io.regRead <> instructionDecodeStage.io.regRead
-  instructionDecodeStage.io.regReadData <> io.regReadData
-  io.regWrite <> instructionDecodeStage.io.regWrite
+  io.extRegRead <> instructionDecodeStage.io.extRegRead
+  instructionDecodeStage.io.extRegReadData <> io.extRegReadData
+  io.extRegWrite <> instructionDecodeStage.io.extRegWrite
 
   executeStage.io.writeback <> instructionDecodeStage.io.writeback
   io.jobFinished <> executeStage.io.jobFinished

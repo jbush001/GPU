@@ -359,16 +359,16 @@ class InstructionDecodeTests extends AnyFunSuite with ChiselSim {
       dut.io.fetchedInstruction.bits.jobId.poke(15)
       dut.io.fetchedInstruction.bits.instruction.poke(rInst(OpCode.Or, 0, 224, CONST_ZERO))
 
-      dut.io.regRead.valid.expect(true.B)
-      dut.io.regRead.bits.addr.expect(0.U) // Corresponds to register 224
-      dut.io.regRead.bits.jobId.expect(15.U)
+      dut.io.extRegRead.valid.expect(true.B)
+      dut.io.extRegRead.bits.addr.expect(0.U) // Corresponds to register 224
+      dut.io.extRegRead.bits.jobId.expect(15.U)
       dut.clock.step(1)
       dut.io.fetchedInstruction.valid.poke(false.B)
 
-      dut.io.regRead.valid.expect(false.B)
-      dut.io.regReadData.valid.poke(true.B)
+      dut.io.extRegRead.valid.expect(false.B)
+      dut.io.extRegReadData.valid.poke(true.B)
       for (lane <- 0 until cfg.shaderVectorLanes) {
-        dut.io.regReadData.bits(lane).poke((100 + lane))
+        dut.io.extRegReadData.bits(lane).poke((100 + lane))
       }
 
       for (lane <- 0 until cfg.shaderVectorLanes) {
@@ -386,12 +386,12 @@ class InstructionDecodeTests extends AnyFunSuite with ChiselSim {
       dut.io.fetchedInstruction.bits.jobId.poke(15)
       dut.io.fetchedInstruction.bits.instruction.poke(rInst(OpCode.Or, 0, 224, CONST_ZERO))
 
-      dut.io.regRead.valid.expect(true.B)
-      dut.io.regRead.bits.addr.expect(0.U) // Corresponds to register 224
-      dut.io.regRead.bits.jobId.expect(15.U)
+      dut.io.extRegRead.valid.expect(true.B)
+      dut.io.extRegRead.bits.addr.expect(0.U) // Corresponds to register 224
+      dut.io.extRegRead.bits.jobId.expect(15.U)
       dut.clock.step(1)
 
-      dut.io.regReadData.valid.poke(false.B) // Not ready
+      dut.io.extRegReadData.valid.poke(false.B) // Not ready
 
       dut.io.fetchedInstruction.valid.poke(false.B)
       dut.io.fetchedInstruction.bits.thread.poke(10)
@@ -413,11 +413,11 @@ class InstructionDecodeTests extends AnyFunSuite with ChiselSim {
         dut.io.writeback.bits.value(lane).poke((200 + lane))
       }
 
-      dut.io.regWrite.valid.expect(true.B)
-      dut.io.regWrite.bits.addr.expect(1.U) // Corresponds to register 241
-      dut.io.regWrite.bits.jobId.expect(15.U)
+      dut.io.extRegWrite.valid.expect(true.B)
+      dut.io.extRegWrite.bits.addr.expect(1.U) // Corresponds to register 241
+      dut.io.extRegWrite.bits.jobId.expect(15.U)
       for (lane <- 0 until cfg.shaderVectorLanes) {
-        dut.io.regWrite.bits.data(lane).expect((200 + lane).U)
+        dut.io.extRegWrite.bits.data(lane).expect((200 + lane).U)
       }
     }
   }

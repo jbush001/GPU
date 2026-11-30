@@ -80,9 +80,9 @@ class Gpu(implicit val cfg: GpuConfig) extends Module {
 
   fragShaderConductor.io.startJob <> shaderCore.io.startJob
   shaderCore.io.jobFinished <> fragShaderConductor.io.jobFinished
-  shaderCore.io.regRead <> fragShaderConductor.io.shaderRegRead
-  fragShaderConductor.io.shaderRegReadData <> shaderCore.io.regReadData
-  shaderCore.io.regWrite <> fragShaderConductor.io.shaderRegWrite
+  shaderCore.io.extRegRead <> fragShaderConductor.io.shaderRegRead
+  fragShaderConductor.io.shaderRegReadData <> shaderCore.io.extRegReadData
+  shaderCore.io.extRegWrite <> fragShaderConductor.io.shaderRegWrite
   shaderCore.io.ioWakeJob <> fragShaderConductor.io.ioWakeJob
   fragShaderConductor.io.shadedQuad <> floatArrayToColor.io.shadedQuad
   floatArrayToColor.io.colorQuad <> tileBuffer.io.colorQuad

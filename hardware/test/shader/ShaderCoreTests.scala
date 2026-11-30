@@ -35,16 +35,16 @@ class ShaderCoreTests extends AnyFunSuite with ChiselSim {
 
       val jobFinished = Valid(UInt(cfg.shaderJobIdBits.W))
 
-      val regRead = Valid(new Bundle {
+      val extRegRead = Valid(new Bundle {
         val jobId = UInt(cfg.shaderJobIdBits.W)
         val addr = UInt(3.W)
       })
 
-      val regReadData = Flipped(Valid(Vec(cfg.shaderVectorLanes, UInt(32.W))))
+      val extRegReadData = Flipped(Valid(Vec(cfg.shaderVectorLanes, UInt(32.W))))
 
       val ioWakeJob = Flipped(Valid(UInt(log2Up(cfg.shaderThreads).W)))
 
-      val regWrite = Valid(new Bundle {
+      val extRegWrite = Valid(new Bundle {
         val jobId = UInt(cfg.shaderJobIdBits.W)
         val addr = UInt(3.W)
         val data = Vec(cfg.shaderVectorLanes, UInt(32.W))
@@ -62,9 +62,9 @@ class ShaderCoreTests extends AnyFunSuite with ChiselSim {
     memory.dap <> io.dap
     core.io.invalidateICache := false.B
 
-    core.io.regRead <> io.regRead
-    core.io.regReadData <> io.regReadData
-    core.io.regWrite <> io.regWrite
+    core.io.extRegRead <> io.extRegRead
+    core.io.extRegReadData <> io.extRegReadData
+    core.io.extRegWrite <> io.extRegWrite
     io.jobFinished <> core.io.jobFinished
 
     arbiter.io.writePorts(0).burst.valid := false.B
@@ -110,9 +110,9 @@ class ShaderCoreTests extends AnyFunSuite with ChiselSim {
       var gotResult = false
       for (_ <- 0 until 50) {
         dut.clock.step(1)
-        if (dut.io.regWrite.valid.peek().litToBoolean) {
+        if (dut.io.extRegWrite.valid.peek().litToBoolean) {
           for (lane <- 0 until cfg.shaderVectorLanes) {
-            dut.io.regWrite.bits.data(lane).expect((0x12345678 + lane).U)
+            dut.io.extRegWrite.bits.data(lane).expect((0x12345678 + lane).U)
             gotResult = true
           }
         }
@@ -188,7 +188,7 @@ class ShaderCoreTests extends AnyFunSuite with ChiselSim {
 
     def resultToVector(dut: ShaderTestHarness): Seq[Int] = {
       (0 until cfg.shaderVectorLanes).map { lane =>
-        dut.io.regWrite.bits.data(lane).peek().litValue.toInt
+        dut.io.extRegWrite.bits.data(lane).peek().litValue.toInt
       }
     }
 
@@ -203,24 +203,24 @@ class ShaderCoreTests extends AnyFunSuite with ChiselSim {
       var regReadResult = Seq.fill(cfg.shaderVectorLanes)(0)
       var hasRegReadResult = false
       for (cycle <- 0 until maxCycles) {
-        dut.io.regReadData.valid.poke(hasRegReadResult.B)
+        dut.io.extRegReadData.valid.poke(hasRegReadResult.B)
         for (lane <- 0 until cfg.shaderVectorLanes) {
-          dut.io.regReadData.bits(lane).poke(regReadResult(lane))
+          dut.io.extRegReadData.bits(lane).poke(regReadResult(lane))
         }
 
-        if (dut.io.regRead.valid.peek().litToBoolean) {
-          val readJobId = dut.io.regRead.bits.jobId.peek().litValue.toInt
+        if (dut.io.extRegRead.valid.peek().litToBoolean) {
+          val readJobId = dut.io.extRegRead.bits.jobId.peek().litValue.toInt
           val job = jobs(readJobId)
-          val addr = dut.io.regRead.bits.addr.peek().litValue.toInt
+          val addr = dut.io.extRegRead.bits.addr.peek().litValue.toInt
           regReadResult = if (addr == 0) job.a else if (addr == 1) job.b else Seq.fill(cfg.shaderVectorLanes)(0)
           hasRegReadResult = true
         } else {
           hasRegReadResult = false
         }
 
-        if (dut.io.regWrite.valid.peek().litToBoolean) {
+        if (dut.io.extRegWrite.valid.peek().litToBoolean) {
           val result = resultToVector(dut)
-          val jobIndex = dut.io.regWrite.bits.jobId.peek().litValue.toInt
+          val jobIndex = dut.io.extRegWrite.bits.jobId.peek().litValue.toInt
           if (DEBUG) {
             println(s"Job $jobIndex completed at cycle $cycle result = $result totalCycles ${cycle - jobs(jobIndex).startCycle}")
           }
@@ -289,17 +289,17 @@ class ShaderCoreTests extends AnyFunSuite with ChiselSim {
       var readJobId = 0
       var regReadValid = false
       for (_ <- 0 until 60) {
-        dut.io.regReadData.valid.poke(regReadValid.B)
+        dut.io.extRegReadData.valid.poke(regReadValid.B)
 
         regReadValid = false
-        if (dut.io.regRead.valid.peek().litToBoolean) {
-          readJobId = dut.io.regRead.bits.jobId.peek().litValue.toInt
+        if (dut.io.extRegRead.valid.peek().litToBoolean) {
+          readJobId = dut.io.extRegRead.bits.jobId.peek().litValue.toInt
           if (gotRead) {
             assert(threadWoken, "Thread should have been woken before second read")
             // Second read, return value
             regReadValid = true
             for (lane <- 0 until cfg.shaderVectorLanes) {
-              dut.io.regReadData.bits(lane).poke((0x12345678 + lane))
+              dut.io.extRegReadData.bits(lane).poke((0x12345678 + lane))
             }
           } else {
             // First read, block the thread until data is available
@@ -320,9 +320,9 @@ class ShaderCoreTests extends AnyFunSuite with ChiselSim {
 
         dut.clock.step(1)
 
-        if (dut.io.regWrite.valid.peek().litToBoolean) {
+        if (dut.io.extRegWrite.valid.peek().litToBoolean) {
           for (lane <- 0 until cfg.shaderVectorLanes) {
-            dut.io.regWrite.bits.data(lane).expect((0x12345678 + lane).U)
+            dut.io.extRegWrite.bits.data(lane).expect((0x12345678 + lane).U)
             gotResult = true
           }
         }

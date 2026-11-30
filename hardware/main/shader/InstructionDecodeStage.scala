@@ -149,14 +149,17 @@ class InstructionDecodeStage(implicit val cfg: GpuConfig) extends Module {
 
     val ioWaitThread = Valid(UInt(log2Up(cfg.shaderThreads).W))
 
-    val regRead = Valid(new Bundle {
+    // To FragmentShaderConductor. External special register read request.
+    val extRegRead = Valid(new Bundle {
       val jobId = UInt(cfg.shaderJobIdBits.W)
       val addr = UInt(4.W)
     })
 
-    val regReadData = Flipped(Valid(Vec(cfg.shaderVectorLanes, UInt(32.W))))
+    // From FragmentShaderConductor. This returns data one cycle after a extRegRead request.
+    val extRegReadData = Flipped(Valid(Vec(cfg.shaderVectorLanes, UInt(32.W))))
 
-    val regWrite = Valid(new Bundle {
+    // To FragmentShaderConductor. External special register write request.
+    val extRegWrite = Valid(new Bundle {
       val jobId = UInt(cfg.shaderJobIdBits.W)
       val addr = UInt(4.W)
       val data = Vec(cfg.shaderVectorLanes, UInt(32.W))
@@ -275,19 +278,18 @@ class InstructionDecodeStage(implicit val cfg: GpuConfig) extends Module {
   val validCycle2Reg = RegNext(io.fetchedInstruction.valid, init = false.B)
 
   /** Is this a register in the [[FragmentShaderConductor]] */
-  def isInputReg(regId: UInt): Bool = {
+  def isExtInputReg(regId: UInt): Bool = {
     regId(7, 4) === "b1110".U
   }
 
   /** Is this a register in the [[FragmentShaderConductor]] */
-  def isOutputReg(regId: UInt): Bool = {
+  def isExtOutputReg(regId: UInt): Bool = {
     regId(7, 4) === "b1111".U
   }
 
-  io.regRead.valid := isInputReg(operand1Index) && io.fetchedInstruction.valid && hasReg1Op
-  io.regRead.bits.addr := operand1Index(cfg.shaderGprIndexBits - 1, 0)
-  io.regRead.bits.jobId := decodedMetadata.jobId
-
+  io.extRegRead.valid := isExtInputReg(operand1Index) && io.fetchedInstruction.valid && hasReg1Op
+  io.extRegRead.bits.addr := operand1Index(cfg.shaderGprIndexBits - 1, 0)
+  io.extRegRead.bits.jobId := decodedMetadata.jobId
 
   def resolveOperand(regId: UInt, scalarData: UInt, vectorData: Vec[UInt]): Vec[UInt] = {
     val result = Wire(Vec(cfg.shaderVectorLanes, UInt(32.W)))
@@ -298,9 +300,9 @@ class InstructionDecodeStage(implicit val cfg: GpuConfig) extends Module {
     }.elsewhen (regId(7, 6) === 2.U) {
       // 128-192: vector general purpose registers
       result := vectorData
-    }.elsewhen (isInputReg(regId)) {
+    }.elsewhen (isExtInputReg(regId)) {
       // 224-230: special purpose input registers
-      result := io.regReadData.bits
+      result := io.extRegReadData.bits
     } .otherwise {
       result := DontCare  // Default
       switch (regId) {
@@ -327,14 +329,14 @@ class InstructionDecodeStage(implicit val cfg: GpuConfig) extends Module {
   io.decodedInstruction.bits.operand1 := resolveOperand(operand1IndexStage2Reg, scalarRead1, vectorRead1)
   io.decodedInstruction.bits.operand2 := resolveOperand(operand2IndexStage2Reg, scalarRead2, vectorRead2)
 
-  io.ioWaitThread.valid := (validCycle2Reg && !io.regReadData.valid && isInputReg(operand1IndexStage2Reg)
+  io.ioWaitThread.valid := (validCycle2Reg && !io.extRegReadData.valid && isExtInputReg(operand1IndexStage2Reg)
     && hasOperand1Stage2Reg)
   io.ioWaitThread.bits := io.decodedInstruction.bits.meta.thread
 
-  io.regWrite.bits.jobId := io.writeback.bits.jobId
-  io.regWrite.bits.addr := io.writeback.bits.destReg(3, 0)
-  io.regWrite.bits.data := io.writeback.bits.value
-  io.regWrite.valid := false.B
+  io.extRegWrite.bits.jobId := io.writeback.bits.jobId
+  io.extRegWrite.bits.addr := io.writeback.bits.destReg(3, 0)
+  io.extRegWrite.bits.data := io.writeback.bits.value
+  io.extRegWrite.valid := false.B
   when (io.writeback.valid) {
     val destReg = io.writeback.bits.destReg
     val gprIndex = io.writeback.bits.thread ## destReg(cfg.shaderGprIndexBits - 1, 0)
@@ -354,9 +356,9 @@ class InstructionDecodeStage(implicit val cfg: GpuConfig) extends Module {
       // 128-191: vector general purpose registers
       vectorRegisters.write(gprIndex,
         io.writeback.bits.value, execMaskReg(io.writeback.bits.thread).asBools)
-    }.elsewhen (isOutputReg(destReg)) {
+    }.elsewhen (isExtOutputReg(destReg)) {
       // 240-255: special purpose output registers
-      io.regWrite.valid := true.B
+      io.extRegWrite.valid := true.B
     }.elsewhen (destReg === SpecialReg.ExecMask.U) {
       execMaskReg(io.writeback.bits.thread) := io.writeback.bits.value(0)(cfg.shaderVectorLanes - 1, 0)
     }
