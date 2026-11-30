@@ -256,20 +256,30 @@ class RenderTests extends AnyFunSuite with ChiselSim with TestHelpers {
       .toArray
   }
 
-
+  // @note: This will write a .lst file (assembly listing, useful for debugging) into
+  // build/chiselsim/RenderTests
   def assembleCommandProgram(): Seq[BigInt] = {
-    val resourceDir = "hardware/test/resources"
-    val sourcePath = Paths.get(resourceDir, "render_command_program.s")
-    val hexPath = Paths.get(resourceDir, "render_command_program.hex")
+    val sourcePath = Paths.get("hardware/test/resources/render_command_program.s")
+    val outputDir = implementation.getDirectory
+    val hexPath = outputDir.resolve("render_command_program.hex")
+
     val output = new StringBuilder
     val logger = ProcessLogger(
       line => output.append(line).append('\n'),
       line => output.append(line).append('\n')
     )
 
-    val exitCode = Process(Seq("python3", "tools/assemble-command.py", sourcePath.toString)).!(logger)
+    val cmd = Seq(
+      "python3",
+      "tools/assemble-command.py",
+      sourcePath.toString,
+      "--output-dir",
+      outputDir.toString
+    )
+
+    val exitCode = Process(cmd).!(logger)
     if (exitCode != 0) {
-        fail(s"Assembler failed with exit code $exitCode:\n$output")
+      fail(s"Assembler failed with exit code $exitCode:\n$output")
     }
 
     Files.readAllLines(hexPath).toArray.toSeq.map(_.toString).map(BigInt(_, 16))
