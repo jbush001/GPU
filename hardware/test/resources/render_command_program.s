@@ -15,7 +15,6 @@
 ;
 
 
-; This program runs on the CommandProcessor and is used by the render tests
 ; Scratchpad0 an Scratchpad1 denote the beginning and end of the command buffer.
 ; When they are equal, the buffer is empty and this program busy waits.
 ;

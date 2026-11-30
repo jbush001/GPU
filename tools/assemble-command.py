@@ -387,21 +387,14 @@ def preprocess(source: str) -> str:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source', type=Path, help='assembly source file')
-    parser.add_argument(
-        '--output-dir',
-        type=Path,
-        default=None,
-        help='output directory (defaults to source file directory)'
-    )
     args = parser.parse_args()
     asm = Assembler()
 
     try:
         source = args.source.read_text()
         asm.assemble(preprocess(source))
-        output_dir = args.output_dir if args.output_dir is not None else args.source.parent
-        asm.write_list_file(source, output_dir / 'render_command_program.lst')
-        asm.write_hex_file(output_dir / 'render_command_program.hex')
+        asm.write_list_file(source, args.source.with_suffix('.lst'))
+        asm.write_hex_file(args.source.with_suffix('.hex'))
     except (AssembleError, OSError) as exc:
         print(str(exc), file=sys.stderr)
         sys.exit(1)
