@@ -2,19 +2,17 @@
 
 ## Overview
 
-The Command Processor contains a small RISC pipeline running firmware loaded
-from the host CPU. This program parses command streams from shared memory and
-coordinates activity across the GPU pipeline units.
-
-The processor has a few kilobytes of local SRAM for instructions and data. The
-command program is uploaded from the host via a dedicated write port.
-It only accesses system memory via programmed DMA.
+The Command Processor contains a small RISC core which runs a program
+that reads command buffers from shared memory and coordinates activity
+across the GPU pipeline units. It has a few kilobytes of local SRAM for
+instructions and data. The command program is uploaded from the host via
+a dedicated write port.
 
 ## Instruction Format
 
-All instructions are 32 bits wide. The instruction format is highly regular,
-containing an 18-bit signed immediate, three 3-bit register identifiers
-(supporting 8 general purpose registers), and a 5-bit opcode.
+All instructions are 32 bits wide and use a single command format consisting
+of a 18-bit signed immediate, three 3-bit register identifiers (supporting 8
+general purpose registers), and a 5-bit opcode.
 
 ```
  31                                 14 13 12 11  9 8   5 4       0
@@ -23,7 +21,7 @@ containing an 18-bit signed immediate, three 3-bit register identifiers
 └─────────────────────────────────────┴─────┴─────┴─────┴─────────┘
 ```
 
-## Instruction Set (Opcodes)
+## Instruction Opcodes
 
 | Opc | Mnemonic            | Description                                            |
 | --- | ------------------- | -------------------------------------------------------|
@@ -54,7 +52,8 @@ containing an 18-bit signed immediate, three 3-bit register identifiers
 | 30  | JAL rd, offs        | Jump and Link: `rd = PC + 4; PC = imm`                 |
 | 31  | JALR rd, rs1, offs  | Jump and Link Register: `rd = PC + 4; PC = rs1 + imm`  |
 
-1. Loads require a one-cycle delay slot before the loaded value can be safely used by a subsequent instruction.
+1. Loads require a one-cycle delay slot before the loaded value can be safely used by
+a subsequent instruction. This can be a nop or an unrelated instruction.
 
 Pseudo operations are instruction forms supported by the assembler, but
 actually encoded as other instruction types.
@@ -109,15 +108,14 @@ indices, not bytes.
     |  0  | Triangle setup ready            |
     |  1  | Tile flush complete             |
 
-Direct memory access (DMA) allows the Command Processor to fetch command
-packets and other data from host memory. To initiate a DMA transfer, the
-firmware writes the 64-bit host memory source address into the DmaAddrL and
-DmaAddrH registers, followed by the transfer length in 8-byte bus transfers
-minus one. For example, write 0 for 8 bytes, or 15 for 128 bytes. The source
-address must be 8-byte aligned. Writing the DMA length starts the transfer.
-Bit 0 of the DmaStatus register will be zero until the next 32-bit word is
-available. The processor reads each 8-byte transfer as two 32-bit words,
-low word first, waiting for data availability before each read.
+The command processor can't access system memory directly, but rather uses a DMA engine.
+To initiate a DMA transfer, the firmware writes the 64-bit host memory source address
+into the DmaAddrL and DmaAddrH registers, followed by the transfer length in 8-byte
+bus transfers minus one. For example, write 0 for 8 bytes, or 15 for 128 bytes. The
+source address must be 8-byte aligned. Writing the DMA length starts the transfer.
+Bit 0 of the DmaStatus register will be zero until the next 32-bit word is available.
+The processor reads each 8-byte transfer as two 32-bit words, low word first, waiting
+for data availability before each read.
 
 It is illegal for the processor to start another transaction until it has
 fully read all words that were requested.

@@ -48,39 +48,39 @@ K: Constant  │            value (16)         │ │    rd (8)     │  opcode
 
 | Opcode  | Mnemonic                 | Description                 | Format |
 |---------|--------------------------|-----------------------------|--------|
-|    0    | halt                     | Finish execution of kernel  |   X    |
-|    1    | and rd, rs0, rs1         | Bitwise and                 |   R    |
-|    2    | or rd, rs0, rs1          | Bitwise or                  |   R    |
-|    3    | xor rd, rs0, rs1         | Bitwise xor                 |   R    |
-|    4    | addi rd, rs0, rs1        | Integer add                 |   R    |
-|    5    | subi rd, rs0, rs1        | Integer subtract            |   R    |
-|    6    | muli rd, rs0, rs1        | Integer multiply            |   R    |
-|    7    | mulih rd, rs0, rs1       | Integer multiply (high word)|   R    |
-|    8    | mulihu                   | Unsigned multiply upper     |   R    |
-|    9    | shl rd, rs0, rs1         | Shift left                  |   R    |
-|   10    | shr rd, rs0, rs1         | Signed shift right          |   R    |
-|   11    | shru rd, rs0, rs1        | Unsigned shift right        |   R    |
-|   12    | addf rd, rs0, rs1        | Floating point addition     |   R    |
-|   13    | subf rd, rs0, rs1        | FP subtraction              |   R    |
-|   14    | mulf rd, rs0, rs1        | FP multiplication           |   R    |
-|   15    | fmin                     | Floating point minimum val  |   R    |
-|   16    | fmax                     | Floating point max value    |   R    |
-|   17    | fabs                     | Floating point absolute val |   R    |
-|   18    | recip rd, rs             | FP reciprocal estimate      |   R    |
-|   19    | ftoi rd, rs              | Float to integer            |   R    |
-|   20    | itof rd, rs              | Integer to float            |   R    |
-|   32    | setgtf rd, rs0, rs1      | FP Compare greater          |   R    |
-|   33    | setgei rd, rs0, rs1      | Greater or equal, signed int|   R    |
-|   34    | setlti rd, rs0, rs1      | Less than, signed int       |   R    |
-|   35    | setgeu rd, rs0, rs1      | Greater or equal, unsigned  |   R    |
-|   36    | setltu rd, rs0, rs1      | Less than, unsigned         |   R    |
-|   37    | seteq rd, rs0, rs1       | Equal                       |   R    |
-|   38    | setne rd, rs0, rs1       | Not equal                   |   R    |
-|   48    | bnz rs, target           | Branch if not zero          |   B    |
-|   49    | bz rs, target            | Branch if zero              |   B    |
-|   50    | j target                 | Unconditional jump          |   B    |
-|   56    | loadlo rd, index         | Load constant low           |   K    |
-|   57    | loadhi rd, index         | Load constant high          |   K    |
+|    0    | HALT                     | Finish execution of kernel  |   X    |
+|    1    | AND rd, rs0, rs1         | Bitwise and                 |   R    |
+|    2    | OR rd, rs0, rs1          | Bitwise or                  |   R    |
+|    3    | XOR rd, rs0, rs1         | Bitwise xor                 |   R    |
+|    4    | ADDI rd, rs0, rs1        | Integer add                 |   R    |
+|    5    | SUBI rd, rs0, rs1        | Integer subtract            |   R    |
+|    6    | MULI rd, rs0, rs1        | Integer multiply            |   R    |
+|    7    | MULIH rd, rs0, rs1       | Integer multiply (high word)|   R    |
+|    8    | MULIHU                   | Unsigned multiply upper     |   R    |
+|    9    | SHL rd, rs0, rs1         | Shift left                  |   R    |
+|   10    | SHR rd, rs0, rs1         | Signed shift right          |   R    |
+|   11    | SHRU rd, rs0, rs1        | Unsigned shift right        |   R    |
+|   12    | ADDF rd, rs0, rs1        | Floating point addition     |   R    |
+|   13    | SUBF rd, rs0, rs1        | FP subtraction              |   R    |
+|   14    | MULF rd, rs0, rs1        | FP multiplication           |   R    |
+|   15    | FMIN                     | Floating point minimum val  |   R    |
+|   16    | FMAX                     | Floating point max value    |   R    |
+|   17    | FABS                     | Floating point absolute val |   R    |
+|   18    | RECIP rd, rs             | FP reciprocal estimate      |   R    |
+|   19    | FTOI rd, rs              | Float to integer            |   R    |
+|   20    | ITOF rd, rs              | Integer to float            |   R    |
+|   32    | SETGTF rd, rs0, rs1      | FP Compare greater          |   R    |
+|   33    | SETGEI rd, rs0, rs1      | Greater or equal, signed int|   R    |
+|   34    | SETLTI rd, rs0, rs1      | Less than, signed int       |   R    |
+|   35    | SETGEU rd, rs0, rs1      | Greater or equal, unsigned  |   R    |
+|   36    | SETLTU rd, rs0, rs1      | Less than, unsigned         |   R    |
+|   37    | SETEQ rd, rs0, rs1       | Equal                       |   R    |
+|   38    | SETNE rd, rs0, rs1       | Not equal                   |   R    |
+|   48    | BNZ rs, target           | Branch if not zero          |   B    |
+|   49    | BZ rs, target            | Branch if zero              |   B    |
+|   50    | J target                 | Unconditional jump          |   B    |
+|   56    | LOADLO rd, index         | Load constant low           |   K    |
+|   57    | LOADHI rd, index         | Load constant high          |   K    |
 
 *These probably need a renumbering*
 
@@ -115,6 +115,7 @@ one bit per vector lane. Because vector instructions can take scalar operands,
 these instructions can also do scalar compares.
 
 **Registers**
+
 Registers 0-63 are scalar registers, registers 64-127 are vector registers.
 Most instructions can freely use and any combination of scalar or vector
 registers in any field, with a few constraints listed below (one categorical
