@@ -29,13 +29,13 @@ class Gpu(implicit val cfg: GpuConfig) extends Module {
     val axiManager = new Axi4IO
     val axiSubordinate = Flipped(new Axi4LiteIO)
 
+    // @note this is a hack to enable the test benches given we don't have proper
+    // vertex shaders yet.
     val writeVertexParam = Flipped(Valid(new Bundle{
       val column = UInt(cfg.vpmColumnIndexBits.W)
       val value = Vec(cfg.shaderVectorLanes, UInt(32.W))
     }))
   })
-
-  val controlBusInternal = Wire(new ControlBus)
 
   val commandProcessor        = Module(new CommandProcessor)
   val rasterizer              = Module(new Rasterizer)
@@ -61,16 +61,13 @@ class Gpu(implicit val cfg: GpuConfig) extends Module {
   commandProcessor.io.triangleSetupReady := triangleSetup.io.ready
   commandProcessor.io.fenceEvent := fragShaderConductor.io.fence
 
-  controlBusInternal.regWrite.valid := commandProcessor.io.controlBus.regWrite.valid
-  controlBusInternal.regWrite.bits := commandProcessor.io.controlBus.regWrite.bits
-
-  triangleSetup.io.controlBus <> controlBusInternal
+  triangleSetup.io.controlBus <> commandProcessor.io.controlBus
   vertexParameterMem.io.write0 <> io.writeVertexParam
   triangleSetup.io.paramReadAddr <> vertexParameterMem.io.readAddr1
   triangleSetup.io.readValue := vertexParameterMem.io.readValue1
   triangleSetup.io.triangleFinished <> fragShaderConductor.io.triangleFinished
 
-  // XXX placeholder. This will be used by the vertex shader.
+  // @note placeholder. This will be used by the vertex shader.
   vertexParameterMem.io.readAddr0.valid := false.B
   vertexParameterMem.io.readAddr0.bits := DontCare
   vertexParameterMem.io.write1.valid := false.B
@@ -96,8 +93,8 @@ class Gpu(implicit val cfg: GpuConfig) extends Module {
   tileBuffer.io.flushData <> tileWriter.io.flushData
   tileWriter.io.writePort <> memoryArbiter.io.writePorts(0)
   rasterizer.io.params <> triangleSetup.io.rasterizerParams
-  tileBuffer.io.controlBus <> controlBusInternal
-  tileWriter.io.controlBus <> controlBusInternal
+  tileBuffer.io.controlBus <> commandProcessor.io.controlBus
+  tileWriter.io.controlBus <> commandProcessor.io.controlBus
   fragShaderConductor.io.writeVaryingCoeff <> triangleSetup.io.writeVaryingCoeff
 
   fragShaderConductor.io.textureFetchRequest <> texturePatternGenerator.io.textureFetchRequest
