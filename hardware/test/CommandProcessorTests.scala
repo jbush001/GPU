@@ -122,21 +122,20 @@ class CommandProcessorTests extends AnyFunSuite with ChiselSim with TestHelpers 
       loadProgram(dut, assembleProgram(
         """
           |; Initialize list
-          |           clear r0            ; this is always zero
           |           lea r2, data_end
           |
           |; Sort loop
           |outer:     lea r1, data
           |           addi r4, r1, 1
           |           beq r4, r2, sort_done
-          |inner:     lw r3, 0(r1)
+          |inner:     lw r3, (r1)
           |           lw r4, 1(r1)
           |           nop
           |           sltu r5, r4, r3
           |           bz r5, noswap
           |           ; swap
           |           sw r3, 1(r1)
-          |           sw r4, 0(r1)
+          |           sw r4, (r1)
           |noswap:    addi r1, r1, 1
           |           addi r4, r1, 1
           |           bne r4, r2, inner
@@ -181,7 +180,6 @@ class CommandProcessorTests extends AnyFunSuite with ChiselSim with TestHelpers 
     simulate(new CommandProcessor) { dut =>
       loadProgram(dut, assembleProgram(
         """
-          |           clear r0          ; r0 is always zero
           |           lea r6, stack_top ; Stack pointer
           |           loadi r1, 10
           |           jal r7, fib       ; Call fib(10)
@@ -193,7 +191,7 @@ class CommandProcessorTests extends AnyFunSuite with ChiselSim with TestHelpers 
           |fib:       sltui r2, r1, 2
           |           bnz r2, return
           |           addi r6, r6, -3   ; Allocate stack frame
-          |           sw r7, 0(r6)      ; Save return address
+          |           sw r7, (r6)      ; Save return address
           |           sw r1, 1(r6)      ; Save original argument
           |
           |           addi r1, r1, -1
@@ -224,7 +222,6 @@ class CommandProcessorTests extends AnyFunSuite with ChiselSim with TestHelpers 
     simulate(new CommandProcessor) { dut =>
       loadProgram(dut, assembleProgram(
         """
-          |           clear r0              ; this is always 0
           |           loadi r1, 0xf00d1234
           |           movei r2, 0           ; result
           |           movei r3, 32          ; loop counter
@@ -251,14 +248,14 @@ class CommandProcessorTests extends AnyFunSuite with ChiselSim with TestHelpers 
         """
           |         lea r1, prog
           |         lea r2, stack_top
-          | eval:   lw r4, 0(r1)         ; fetch opcode
+          | eval:   lw r4, (r1)         ; fetch opcode
           |         addi r1, r1, 1
           |         lw r4, opcode_handler(r4)
           |         jalr r0, r4          ; switch
           |
-          | push:   lw r4, 0(r1)         ; fetch operand
+          | push:   lw r4, (r1)         ; fetch operand
           |         addi r1, r1, 1
-          |         sw r4, 0(r2)
+          |         sw r4, (r2)
           |         addi r2, r2, 1
           |         b eval
           |
@@ -276,8 +273,7 @@ class CommandProcessorTests extends AnyFunSuite with ChiselSim with TestHelpers 
           |         addi r2, r2, -1
           |         b eval
           |
-          | end:    clear r0
-          |         lw r4, -1(r2)
+          | end:    lw r4, -1(r2)
           |         sw r4, -256(r0) ; save result
           |         sw r2, -1(r0) ; terminate
           |
@@ -299,7 +295,6 @@ class CommandProcessorTests extends AnyFunSuite with ChiselSim with TestHelpers 
     simulate(new CommandProcessor) { dut =>
       loadProgram(dut, assembleProgram(
         """
-          |             clear r0 ; this is always 0
           |             loadi r1, 123
           |             sw r1, -512(r0)   ; DMA base address low
           |             movei r2, 3
@@ -325,7 +320,6 @@ class CommandProcessorTests extends AnyFunSuite with ChiselSim with TestHelpers 
     simulate(new CommandProcessor) { dut =>
       loadProgram(dut, assembleProgram(
         """
-          |           clear r0 ; this is always 0
           |           lw r1, -506(r0)   ; Fence register
           |           nop
           |           sw r1, -256(r0)   ; Write to output
@@ -353,7 +347,6 @@ class CommandProcessorTests extends AnyFunSuite with ChiselSim with TestHelpers 
     simulate(new CommandProcessor) { dut =>
       loadProgram(dut, assembleProgram(
         """
-          |           clear r0 ; this is always 0
           |           lw r1, -507(r0)   ; Flags register
           |           nop
           |           sw r1, -256(r0)   ; Write to output

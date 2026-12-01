@@ -20,7 +20,6 @@
 ;
 ; The following registers are dedicated:
 ;
-;   r1  Control registers base address (0xfffffe00)
 ;   r6  Stack pointer
 ;   r7  Subroutine return address
 ;
@@ -29,29 +28,27 @@
 ; Constants
 ; ------------------------------------------------------------------------------
 
-; All of the register offsets are offsets from 0xfffffe00
-.define DMA_ADDR_LOW 0x00
-.define DMA_ADDR_HIGH 0x01
-.define DMA_LENGTH 0x02
-.define DMA_STATUS 0x03
-.define DMA_DATA 0x04
-.define PIPELINE_FLAGS 0x05
-.define FENCE_COUNTER 0x06
-.define SCRATCHPAD_0 0x08
-.define SCRATCHPAD_1 0x09
-
-.define FRAG_SHADER_L 0x104
-.define FRAG_SHADER_H 0x105
-.define NUM_VARYINGS 0x106
-.define TILE_OFFSET_X 0x107
-.define TILE_OFFSET_Y 0x108
-.define TILE_WRITE_ADDR_L 0x109
-.define TILE_WRITE_ADDR_H 0x10a
-.define TILE_WRITE_STRIDE 0x10b
-.define TILE_WRITE_START 0x10c
-.define TILE_CLEAR_START 0x10d
-.define VERTEX_VPM_ADDR 0x10e
-.define FENCE 0x10f
+.define DMA_ADDR_LOW 0xfffffe00
+.define DMA_ADDR_HIGH 0xfffffe01
+.define DMA_LENGTH 0xfffffe02
+.define DMA_STATUS 0xfffffe03
+.define DMA_DATA 0xfffffe04
+.define PIPELINE_FLAGS 0xfffffe05
+.define FENCE_COUNTER 0xfffffe06
+.define SCRATCHPAD_0 0xfffffe08
+.define SCRATCHPAD_1 0xfffffe09
+.define FRAG_SHADER_L 0xffffff04
+.define FRAG_SHADER_H 0xffffff05
+.define NUM_VARYINGS 0xffffff06
+.define TILE_OFFSET_X 0xffffff07
+.define TILE_OFFSET_Y 0xffffff08
+.define TILE_WRITE_ADDR_L 0xffffff09
+.define TILE_WRITE_ADDR_H 0xffffff0a
+.define TILE_WRITE_STRIDE 0xffffff0b
+.define TILE_WRITE_START 0xffffff0c
+.define TILE_CLEAR_START 0xffffff0d
+.define VERTEX_VPM_ADDR 0xffffff0e
+.define FENCE 0xffffff0f
 
 .define PF_TRI_SETUP_RDY 1
 .define PF_TILE_WR_DONE 2
@@ -62,37 +59,33 @@
 ; Main command loop
 ; ------------------------------------------------------------------------------
 
-_start:             loadi   r1, 0xfffffe00           ; Load control register base address
-                    loadi   r6, 1024                 ; Load stack pointer
+_start:             loadi   r6, 1024                 ; Load stack pointer
 
-idle_wait:          lw      r2, SCRATCHPAD_0(r1)     ; Beginning of ring
-                    lw      r3, SCRATCHPAD_1(r1)     ; End of ring
+idle_wait:          lw      r2, SCRATCHPAD_0         ; Beginning of ring
+                    lw      r3, SCRATCHPAD_1         ; End of ring
                     nop
                     beq     r2, r3, idle_wait        ; Buffer empty, wait
 
-                    clear   r0
-                    lea     r4, halted
-                    sw      r0, (r4)                 ; Clear halted flag
+                    sw      r0, halted               ; Clear halted flag
 
-                    sw      r2, DMA_ADDR_LOW(r1)     ; Store DMA base
-                    sub     r0, r3, r2               ; Get command buf size (bytes)
-                    srli    r0, r0, 3                ; Divide by 8 to convert to 64-bit transfers
-                    subi    r0, r0, 1                ; Subtract 1
-                    sw      r0, DMA_LENGTH(r1)       ; Store DMA length, start transfer
+                    sw      r2, DMA_ADDR_LOW         ; Store DMA base
+                    sub     r5, r3, r2               ; Get command buf size (bytes)
+                    srli    r5, r5, 3                ; Divide by 8 to convert to 64-bit transfers
+                    subi    r5, r5, 1                ; Subtract 1
+                    sw      r5, DMA_LENGTH           ; Store DMA length, start transfer
 
-cmd_loop:           lea     r0, halted
-                    lw      r0, (r0)                 ; Read halted flag
+cmd_loop:           lw      r5, halted               ; Read halted flag
                     nop
-                    bnz     r0, idle_wait            ; Done for now
+                    bnz     r5, idle_wait            ; Done for now
 
                     jal     r7, get_next_word        ; Read command header
 
 ; Dispatch on packet type (first byte of header)
-                    andi    r4, r0, 255              ; Mask off type byte
-                    sltui   r0, r4, MAX_CMD          ; Check if type out of bounds
-                    bz      r0, next_packet          ; Is out of bounds, skip
-                    lw      r0, command_table(r4)    ; Get subroutine address from table
-                    jalr    r7, r0                   ; Call subroutine
+                    andi    r4, r1, 255              ; Mask off type byte
+                    sltui   r1, r4, MAX_CMD          ; Check if type out of bounds
+                    bz      r1, next_packet          ; Is out of bounds, skip
+                    lw      r1, command_table(r4)    ; Get subroutine address from table
+                    jalr    r7, r1                   ; Call subroutine
 
 next_packet:        b       cmd_loop
 
@@ -108,12 +101,12 @@ command_table:      .word   no_op
 ; ------------------------------------------------------------------------------
 ; Read the next 32-bit word from the DMA FIFO, blocking until available.
 ;
-; Out:      r0  Next command word
+; Out:      r1  Next command word
 ; ------------------------------------------------------------------------------
-get_next_word:      lw      r0, DMA_STATUS(r1)       ; DMA status
+get_next_word:      lw      r1, DMA_STATUS           ; DMA status
                     nop
-                    bz      r0, get_next_word        ; wait until available
-                    lw      r0, DMA_DATA(r1)
+                    bz      r1, get_next_word        ; wait until available
+                    lw      r1, DMA_DATA
                     jalr    r7, r7
 
 ; ------------------------------------------------------------------------------
@@ -128,14 +121,13 @@ flush_tile:         subi    r6, r6, 1
                     sw      r7, (r6)                 ; Push return address on stack
 
                     jal     r7, get_next_word
-                    sw      r0, TILE_WRITE_ADDR_L(r1)
+                    sw      r1, TILE_WRITE_ADDR_L
                     jal     r7, get_next_word
-                    sw      r0, TILE_WRITE_ADDR_H(r1)
+                    sw      r1, TILE_WRITE_ADDR_H
                     jal     r7, get_next_word
-                    sw      r0, TILE_WRITE_STRIDE(r1)
-                    clear   r0
-                    sw      r0, TILE_WRITE_START(r1) ; Select color buffer
-wait_flush:         lw      r2, PIPELINE_FLAGS(r1)   ; Pipeline flags
+                    sw      r1, TILE_WRITE_STRIDE
+                    sw      r0, TILE_WRITE_START     ; Select color buffer
+wait_flush:         lw      r2, PIPELINE_FLAGS       ; Pipeline flags
                     nop
                     andi    r2, r2, PF_TILE_WR_DONE  ; Bit 1 is tile writer done
                     bz      r2, wait_flush
@@ -150,31 +142,30 @@ load_shader_state:
                     subi    r6, r6, 1
                     sw      r7, (r6)                 ; Push return address on stack
                     jal     r7, get_next_word
-                    sw      r0, FRAG_SHADER_L(r1)
+                    sw      r1, FRAG_SHADER_L
                     jal     r7, get_next_word
-                    sw      r0, FRAG_SHADER_H(r1)
+                    sw      r1, FRAG_SHADER_H
                     jal     r7, get_next_word
-                    sw      r0, NUM_VARYINGS(r1)
+                    sw      r1, NUM_VARYINGS
                     lw      r7, (r6)                 ; Pop return address from stack
                     addi    r6, r6, 1
                     jalr    r7, r7
 
-halt:               movei   r0, 1
-                    lea     r4, halted
-                    sw      r0, (r4)                 ; Set halted flag
-                    lw      r2, SCRATCHPAD_1(r1)     ; End of ring
+halt:               movei   r1, 1
+                    sw      r1, halted               ; Set halted flag
+                    lw      r2, SCRATCHPAD_1         ; End of ring
                     nop
-                    sw      r2, SCRATCHPAD_0(r1)     ; Beginning of ring
+                    sw      r2, SCRATCHPAD_0         ; Beginning of ring
                     jalr    r7, r7
 
 set_tile_offset:    subi    r6, r6, 1
                     sw      r7, (r6)                 ; Push return address on stack
 
                     jal     r7, get_next_word
-                    srli    r2, r0, 16
-                    sw      r2, TILE_OFFSET_X(r1)
-                    andi    r2, r0, 0xffff
-                    sw      r2, TILE_OFFSET_Y(r1)
+                    srli    r2, r1, 16
+                    sw      r2, TILE_OFFSET_X
+                    andi    r2, r1, 0xffff
+                    sw      r2, TILE_OFFSET_Y
                     lw      r7, (r6)                 ; Pop return address from stack
 
                     addi    r6, r6, 1
@@ -183,9 +174,8 @@ set_tile_offset:    subi    r6, r6, 1
 ; ------------------------------------------------------------------------------
 ; Clear depth and color buffers before first render
 ; ------------------------------------------------------------------------------
-clear_tile:         clear   r0
-                    sw      r0, TILE_CLEAR_START(r1)
-wait_clear:         lw      r2, PIPELINE_FLAGS(r1)   ; Pipeline flags
+clear_tile:         sw      r0, TILE_CLEAR_START
+wait_clear:         lw      r2, PIPELINE_FLAGS       ; Pipeline flags
                     nop
                     andi    r2, r2, PF_TILE_WR_DONE  ; Bit 1 is tile writer done
                     bz      r2, wait_clear
@@ -194,29 +184,29 @@ wait_clear:         lw      r2, PIPELINE_FLAGS(r1)   ; Pipeline flags
 draw_triangles:     subi    r6, r6, 1
                     sw      r7, (r6)                 ; Push return address on stack
 
-                    lw      r4, FENCE_COUNTER(r1)    ; Stash the last fence count
+                    lw      r4, FENCE_COUNTER        ; Stash the last fence count
                     jal     r7, get_next_word        ; Get triangle count
-                    move    r5, r0                   ; r5 will maintain the count for the rest of this
-triangle_loop:      lw      r0, PIPELINE_FLAGS(r1)   ; Pipeline flags
+                    move    r5, r1                   ; r5 will maintain the count for the rest of this
+triangle_loop:      lw      r1, PIPELINE_FLAGS       ; Pipeline flags
                     nop
-                    andi    r0, r0, PF_TRI_SETUP_RDY ; Bit 1 is triangle setup ready
-                    bz      r0, triangle_loop        ; Not ready so wait
+                    andi    r1, r1, PF_TRI_SETUP_RDY ; Bit 1 is triangle setup ready
+                    bz      r1, triangle_loop        ; Not ready so wait
 
-                    xori    r0, r5, 1                ; Is this the last triangle?
-                    bnz     r0, push_verts
-                    movei   r0, 1
-                    sw      r0, FENCE(r1)            ; Set the fence flag
+                    xori    r1, r5, 1                ; Is this the last triangle?
+                    bnz     r1, push_verts
+                    movei   r1, 1
+                    sw      r1, FENCE                ; Set the fence flag
 push_verts:         jal     r7, get_next_word        ; Grab vertex 1 address
-                    sw      r0, VERTEX_VPM_ADDR(r1)  ; Push to triangle setup
+                    sw      r1, VERTEX_VPM_ADDR      ; Push to triangle setup
                     jal     r7, get_next_word        ; Repeat 3 times...
-                    sw      r0, VERTEX_VPM_ADDR(r1)
+                    sw      r1, VERTEX_VPM_ADDR
                     jal     r7, get_next_word
-                    sw      r0, VERTEX_VPM_ADDR(r1)
+                    sw      r1, VERTEX_VPM_ADDR
                     subi    r5, r5, 1                ; Decrement triangle count
                     bnz     r5, triangle_loop        ; Keep pushing if triangles left
 
-wait_fence:         lw      r0, FENCE_COUNTER(r1)    ; Read current fence count
-                    beq     r0, r4, wait_fence       ; wait if not received
+wait_fence:         lw      r1, FENCE_COUNTER        ; Read current fence count
+                    beq     r1, r4, wait_fence       ; Wait if not received
 
                     lw      r7, (r6)                 ; Pop return address from stack
                     addi    r6, r6, 1

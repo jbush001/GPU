@@ -362,6 +362,10 @@ class CpPipeline extends Module {
     registerFileReg(writebackIndex) := writebackData
   }
 
+  // r0 is hardwired to zero. By assigning this last, CIRCT will optimize all
+  // r0 storage and logic away.
+  registerFileReg(0) := 0.U
+
   ///////////////////////////////////////////////////////////////////
   // Stage 3: Execute/data memory access
   ///////////////////////////////////////////////////////////////////
@@ -401,16 +405,6 @@ class CpPipeline extends Module {
       }
       is (CpOpcode.BNE) {
         when (exAluOp1 =/= exAluOp2) {
-          branchTaken := true.B
-        }
-      }
-      is (CpOpcode.BZ) {
-        when (exAluOp1 === 0.U) {
-          branchTaken := true.B
-        }
-      }
-      is (CpOpcode.BNZ) {
-        when (exAluOp1 =/= 0.U) {
           branchTaken := true.B
         }
       }

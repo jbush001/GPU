@@ -12,7 +12,8 @@ a dedicated write port.
 
 All instructions are 32 bits wide and use a single command format consisting
 of a 18-bit signed immediate, three 3-bit register identifiers (supporting 8
-general purpose registers), and a 5-bit opcode.
+general purpose registers), and a 5-bit opcode. Register 0 is hard-wired to
+always be zero.
 
 ```
  31                                 14 13 12 11  9 8   5 4       0
@@ -35,8 +36,6 @@ general purpose registers), and a 5-bit opcode.
 |  7  | SRL rd, rs0, rs1    | Shift Right Logical                                    |
 |  8  | BEQ rs1, rs2, offs  | Branch if Equal: `if (rs1 == rs2) PC = imm`            |
 |  9  | BNE rs1, rs2, offs  | Branch if Not Equal: `if (rs1 != rs2) PC = imm`        |
-| 10  | BZ rs1, offs        | Branch if `rs1` equals zero                            |
-| 11  | BNZ rs1, offs       | Branch if `rs1` is nonzero                             |
 | 16  | ANDI rd, rs0, rs1   | Bitwise AND immediate                                  |
 | 17  | ORI rd, rs0, rs1    | Bitwise OR immediate                                   |
 | 18  | XORI rd, rs0, rs1   | Bitwise XOR immediate                                  |
@@ -60,10 +59,13 @@ actually encoded as other instruction types.
 
 | Pseudo op              | Encoding                      |
 |------------------------|-------------------------------|
-| nop                    | and r0, r0, r0                |
-| move rd, rs            | addi rd, rs, 0                |
+| nop                    | and rd, rs0, rs1              |
+| move rd, rs            | addi rd, rs0, 0               |
 | clear rd               | xor rd, rd, rd                |
-| b target               | beq r0, r0, target            |
+| b target               | beq rs, rs, target            |
+| bz rs, target          | beq rs, r0, target            |
+| bnz rs, target         | bne rs, r0, target            |
+
 
 ## Memory-Mapped Control Registers
 

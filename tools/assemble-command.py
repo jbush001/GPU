@@ -35,7 +35,6 @@ FMT_LOAD = 2 # <mnenomic> r0, offset(r1)
 FMT_STORE = 3 # <mnenomic> r0, offset(r1)
 FMT_RI = 4  # <mnenomic> r0, num
 FMT_COND_BRANCH = 5  # <mnenomic> r0, r1, label
-FMT_ZERO_BRANCH = 6  # <mnemonic> r0, label
 FMT_JAL = 7  # <mnenomic> r0, label
 FMT_JALR = 8  # <mnenomic> r0, r1
 
@@ -51,8 +50,6 @@ INSTRS = {
     'srl': (7, FMT_RRR),
     'beq': (8, FMT_COND_BRANCH),
     'bne': (9, FMT_COND_BRANCH),
-    'bz': (10, FMT_ZERO_BRANCH),
-    'bnz': (11, FMT_ZERO_BRANCH),
     'andi': (16, FMT_RRI),
     'ori': (17, FMT_RRI),
     'xori': (18, FMT_RRI),
@@ -103,7 +100,9 @@ def is_int_operand(token):
 
 def parse_imm_operand(lineno, token):
     imm = parse_int_operand(lineno, token)
-    if not -(1 << 17) <= imm < (1 << 18):
+    ext_mask = (1 << 14) - 1
+    ext_bits = (imm >> 18) & ext_mask
+    if ext_bits != 0 and ext_bits != ext_mask:
         raise AssembleError(lineno, f'Immediate {token} out of range')
 
     return imm & ((1 << 18) - 1)
@@ -251,6 +250,20 @@ class Assembler:
             # Pseudo-instruction that expands to xor rd, rd, rd
             rd = parse_reg_operand(lineno, next_token())
             self.emit_inst(lineno, INSTRS['xor'][0], rd, rd, rd)
+        elif lookahead == 'bz':
+            # Branch if zero. Pseudo-instruction that expands to beq rs, r0, target
+            rs = parse_reg_operand(lineno, next_token())
+            match(',')
+            target = next_token()
+            self.add_fixup('imm', target, lineno)
+            self.emit_inst(lineno, INSTRS['beq'][0], 0, rs, 0)
+        elif lookahead == 'bnz':
+            # Branch if not zero. Pseudo-instruction that expands to bne rs, r0, target
+            rs = parse_reg_operand(lineno, next_token())
+            match(',')
+            target = next_token()
+            self.add_fixup('imm', target, lineno)
+            self.emit_inst(lineno, INSTRS['bne'][0], 0, rs, 0)
         elif lookahead == 'b':
             # Unconditional branch. This is a pseudo-instruction that expands to beq r0, r0, target
             target = next_token()
@@ -284,29 +297,45 @@ class Assembler:
             elif format in (FMT_LOAD, FMT_STORE):
                 op0 = parse_reg_operand(lineno, next_token())
                 match(',')
+
+                # ld/st can take the form:
+                #   ld rd, offset(base)
+                #   ld rd, label  -> ld rd, address(r0)
+                #   ld rd, address -> ld rd, address(0)
+                #   ld rd, label(offsetreg) -> label rd, address(offsetreg)
                 lookahead = next_token()
                 if is_int_operand(lookahead):
-                    # Offset
+                    # Numeric offset, with or without a register base
                     imm = parse_imm_operand(lineno, lookahead)
+                    if next_token() == '(':
+                        ptr_reg = parse_reg_operand(lineno, next_token())
+                        match(')')
+                    else:
+                        ptr_reg = 0
 
-                    match('(')
+                    print(f"ldst with direct address: imm={imm:x}")
                 elif lookahead == '(':
+                    # Bare register
                     imm = 0
+                    ptr_reg = parse_reg_operand(lineno, next_token())
+                    match(')')
                 else:
+                    # Identifier
                     if lookahead is None:
                         raise AssembleError(lineno, 'Expected load/store offset or base register')
-                    # Identifier, use label
-                    self.add_fixup('imm', lookahead, lineno)
-                    match('(')
-                    imm = 0
 
-                ptr_op = parse_reg_operand(lineno, next_token())
-                match(')')
+                    self.add_fixup('imm', lookahead, lineno)
+                    imm = 0
+                    if next_token() == '(':
+                        ptr_reg = parse_reg_operand(lineno, next_token())
+                        match(')')
+                    else:
+                        ptr_reg = 0
 
                 if format == FMT_STORE:
-                    self.emit_inst(lineno, opcode, 0, ptr_op, op0, imm)
+                    self.emit_inst(lineno, opcode, 0, ptr_reg, op0, imm)
                 else:
-                    self.emit_inst(lineno, opcode, op0, ptr_op, 0, imm)
+                    self.emit_inst(lineno, opcode, op0, ptr_reg, 0, imm)
             elif format == FMT_COND_BRANCH:
                 rs1 = parse_reg_operand(lineno, next_token())
                 match(',')
@@ -315,12 +344,6 @@ class Assembler:
                 target = next_token()
                 self.add_fixup('imm', target, lineno)
                 self.emit_inst(lineno, opcode, 0, rs1, rs2)
-            elif format == FMT_ZERO_BRANCH:
-                rs1 = parse_reg_operand(lineno, next_token())
-                match(',')
-                target = next_token()
-                self.add_fixup('imm', target, lineno)
-                self.emit_inst(lineno, opcode, 0, rs1, 0)
             elif format == FMT_JAL:
                 rd = parse_reg_operand(lineno, next_token())
                 match(',')
