@@ -275,8 +275,16 @@ object CpOpcode {
   */
 class CpPipeline extends Module {
   val io = IO(new Bundle {
+    // Suspends instruction issue. Any in-flight instructions will run to completion.
     val halt = Input(Bool())
+
+    // Each transfer on this interface will write a word to memory and increment
+    // the next load instruction address. `halt`` must be high for this to work,
+    // otherwise it will be ignored. The load address is reset to 0 when halt
+    // is low.
     val loadProgram = Flipped(Valid(UInt(32.W)))
+
+    // Reads/writes to external memory mapped registers.
     val mmio = new CpMmio
   })
 
@@ -284,13 +292,13 @@ class CpPipeline extends Module {
   val memorySize: Int = 1024 // words
   val dataWidth: Int = 32
   val numRegisters: Int = 8
-  val imemAddressWidth: Int = log2Up(memorySize)
+  val intAddressWidth: Int = log2Up(memorySize)
 
   class Instruction extends Bundle {
     val imm = SInt(18.W)   // 31-14
     val rs2 = UInt(3.W)    // 13-11
     val rs1 = UInt(3.W)    // 10-8
-    val rd  = UInt(3.W)    // 7-5
+    val rd = UInt(3.W)     // 7-5
     val opcode = UInt(5.W) // 4-0
 
     def isImmediate: Bool = VecInit(CpOpcode.ANDI, CpOpcode.ORI,
@@ -310,24 +318,22 @@ class CpPipeline extends Module {
     def isCall: Bool = VecInit(CpOpcode.JAL, CpOpcode.JALR).contains(opcode)
   }
 
-  val internalMem = SyncReadMem(memorySize, UInt(dataWidth.W), SyncReadMem.Undefined)
-  val registerFileReg = RegInit(VecInit.fill(numRegisters)(0.U(dataWidth.W)))
-  val pcReg = RegInit(0.U(imemAddressWidth.W))
+  val intMem = SyncReadMem(memorySize, UInt(dataWidth.W), SyncReadMem.Undefined)
+  val registerFileReg = Reg(Vec(numRegisters, UInt(dataWidth.W)))
+  val pcReg = Reg(UInt(intAddressWidth.W))
 
-    // This logic handles the host loading a program into instruction memory
-  val imLoadAddressReg = RegInit(0.U(imemAddressWidth.W))
+  // This logic handles the host loading a program into instruction memory
+  val imLoadAddressReg = RegInit(0.U(intAddressWidth.W))
   when (io.halt) {
     when (io.loadProgram.valid) {
       imLoadAddressReg := imLoadAddressReg + 1.U
     }
-
-    pcReg := 0.U // When this exits halt, program will restart
   }.otherwise {
     imLoadAddressReg := 0.U
   }
 
   val branchTaken = WireInit(false.B)
-  val branchPc = WireInit(0.U(imemAddressWidth.W))
+  val branchPc = WireInit(0.U(intAddressWidth.W))
   val writebackIndex = Wire(UInt(log2Up(numRegisters).W))
   val writebackData = WireInit(0.U(dataWidth.W))
   val writebackValid = WireInit(false.B)
@@ -341,13 +347,13 @@ class CpPipeline extends Module {
   ///////////////////////////////////////////////////////////////////
   val ifNextPc = WireInit(pcReg + 1.U)
   when (io.halt) {
-    ifNextPc := ~0.U(imemAddressWidth.W)
+    ifNextPc := ~0.U(intAddressWidth.W)
   }.elsewhen(branchTaken) {
     ifNextPc := branchPc
   }
 
   val ifValidReg = RegNext(!io.halt, init = false.B)
-  val ifInstruction = internalMem.read(ifNextPc).asTypeOf(new Instruction)
+  val ifInstruction = intMem.read(ifNextPc).asTypeOf(new Instruction)
   pcReg := ifNextPc
 
   ///////////////////////////////////////////////////////////////////
@@ -369,7 +375,7 @@ class CpPipeline extends Module {
   ///////////////////////////////////////////////////////////////////
   // Stage 3: Execute/data memory access
   ///////////////////////////////////////////////////////////////////
-  branchPc := idInstructionReg.imm.asUInt(imemAddressWidth - 1, 0)
+  branchPc := idInstructionReg.imm.asUInt(intAddressWidth - 1, 0)
   val exAluOp1 = bypassOperand(idInstructionReg.rs1, idOperand1Reg)
   val exAluOp2 = Mux(idInstructionReg.isImmediate,
     idInstructionReg.getExtendedImm,
@@ -377,7 +383,7 @@ class CpPipeline extends Module {
   )
 
   val exMemoryAddress = exAluOp1 + idInstructionReg.getExtendedImm
-  val addrIsMmio = exMemoryAddress(31, imemAddressWidth).orR
+  val addrIsMmio = exMemoryAddress(31, intAddressWidth).orR
   io.mmio.regWrite.bits.address := exMemoryAddress
   io.mmio.regWrite.bits.data := exAluOp2
   io.mmio.regWrite.valid := false.B
@@ -430,7 +436,7 @@ class CpPipeline extends Module {
       }
       is (CpOpcode.JALR) {
         branchTaken := true.B
-        branchPc := exMemoryAddress(imemAddressWidth - 1, 0)
+        branchPc := exMemoryAddress(intAddressWidth - 1, 0)
       }
     }
   }
@@ -438,7 +444,7 @@ class CpPipeline extends Module {
   // Pipeline read/write report, for local load and stores, as well as for the
   // host to write into instruction memory
   val memWriteEn = (io.halt && io.loadProgram.valid) || isLocalStore
-  val exMemoryResult = internalMem.readWrite(
+  val exMemoryResult = intMem.readWrite(
     Mux(io.halt, imLoadAddressReg, exMemoryAddress),
     Mux(io.halt, io.loadProgram.bits, exAluOp2),
     isLocalLoad || memWriteEn,
