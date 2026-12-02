@@ -111,7 +111,7 @@ class CommandProcessor(implicit cfg: GpuConfig) extends Module {
   val dma = Module(new CpDma)
   dma.io.memReadPort <> io.memReadPort
 
-  val dmaStartAddressReg = RegInit(VecInit.fill(cfg.busAddressBits / 32)(0.U(32.W)))
+  val dmaStartAddressReg = Reg(Vec(cfg.busAddressBits / 32, UInt(32.W)))
   dma.io.startTransfer.bits.startAddress := dmaStartAddressReg.asUInt
 
   // The register specifies the number of 64-bit bus transfers minus one.

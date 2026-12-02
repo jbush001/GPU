@@ -95,7 +95,7 @@ class HostInterface extends Module {
   io.axiSubordinate.writeResponse.valid := writeResponseValidReg
 
   // Read interface
-  val rDataReg = RegInit(0.U(32.W))
+  val rDataReg = Reg(UInt(32.W))
   val rValidReg = RegInit(false.B)
 
   io.axiSubordinate.readRequest.ready := !rValidReg

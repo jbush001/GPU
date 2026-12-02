@@ -36,8 +36,8 @@ class TileWriter(implicit cfg: GpuConfig) extends Module {
   val pixelsPerWord = cfg.busDataBits / 32
   val wordsPerRow = cfg.tileSizePixels / pixelsPerWord
 
-  val outputAddressReg = RegInit(VecInit.fill(cfg.busAddressBits / 32)(0.U(32.W)))
-  val outputStrideReg = RegInit(0.U(32.W))
+  val outputAddressReg = Reg(Vec(cfg.busAddressBits / 32, UInt(32.W)))
+  val outputStrideReg = Reg(UInt(32.W))
   val writeStart = WireInit(false.B)
   val clearStart = WireInit(false.B)
 
@@ -66,11 +66,11 @@ class TileWriter(implicit cfg: GpuConfig) extends Module {
   }
 
   val stateReg = RegInit(State.Idle)
-  val rowReg = RegInit(0.U(log2Ceil(cfg.tileSizePixels).W))
-  val wordReg = RegInit(0.U(log2Ceil(wordsPerRow).W)) // count of words written in current row.
+  val rowReg = Reg(UInt(log2Ceil(cfg.tileSizePixels).W))
+  val wordReg = Reg(UInt(log2Ceil(wordsPerRow).W)) // count of words written in current row.
   val burstAddressReg = Reg(UInt(cfg.busAddressBits.W))
   val activeStrideReg = Reg(UInt(32.W))
-  val clearCountReg = RegInit(0.U(log2Ceil(cfg.totalTilePixels).W))
+  val clearCountReg = Reg(UInt(log2Ceil(cfg.totalTilePixels).W))
   val upsizer = Module(new DecoupledUpsizer)
 
   io.writePort.burst.valid := stateReg === State.IssueBurst
