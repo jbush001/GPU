@@ -4,8 +4,8 @@
 
 The Command Processor contains a small RISC core which runs a program
 that reads command buffers from shared memory and coordinates activity
-across the GPU pipeline units. It has a few kilobytes of local SRAM for
-a shared instructions and data memory. The command program is uploaded
+across the GPU pipeline units. It uses a unified local SRAM (8 KB)
+for instructions and data.. The command program is uploaded
 from the host via a dedicated write port.
 
 ## Instruction Format
@@ -16,7 +16,7 @@ an 18-bit signed immediate, and a 5-bit opcode. Register 0 is hard-wired to
 always be zero. The `imm` field is sign extended to 32-bits for all
 instruction forms.
 
-Add program counter and register address are in units of 4-byte words.
+Program counter and register address are in units of 4-byte words.
 
 ```
  31                                 14 13 11 10  8 7   5 4       0
@@ -57,23 +57,25 @@ Note that unused opcodes currently do not raise a fault.
 
 1. All shifts use only the low 5 bits of the shift amount and ignore higher bits.
 2. Loads require a one-instruction delay before the loaded value can be safely used by
-a subsequent instruction.
+a subsequent instruction. This is not hardware enforced and must be managed by the
+programmer.
 
 There are no branch delay slots.
+
+There is not arithmetic shift right currently.
 
 Pseudo operations are instruction forms supported by the assembler, but
 actually encoded as other instruction types.
 
-| Pseudo op                  | Encoding                                   |
-|----------------------------|--------------------------------------------|
-| nop                        | and r0, r0, r0                             |
-| move rd, rs                | addi rd, rs0, 0                            |
-| clear rd                   | xor rd, rd, rd                             |
-| b target                   | beq r0, r0, target                         |
-| bz rs, target              | beq rs, r0, target                         |
-| bnz rs, target             | bne rs, r0, target                         |
-| loadi rd, <32-bit const>   | movehi rd, c >> 14, ori rd, rd, c & 0x3fff |
-
+| Pseudo op                  | Encoding                                             |
+|----------------------------|------------------------------------------------------|
+| nop                        | and r0, r0, r0                                       |
+| move rd, rs                | addi rd, rs, 0                                      |
+| clear rd                   | xor rd, rd, rd                                       |
+| b target                   | beq r0, r0, target                                   |
+| bz rs, target              | beq rs, r0, target                                   |
+| bnz rs, target             | bne rs, r0, target                                   |
+| loadi rd, <32-bit const>   | ori rd, r0, c & 0x3fff / movehi rd, rd, c >> 14      |
 
 ## Memory-Mapped Control Registers
 
@@ -96,7 +98,7 @@ indices, not bytes.
 | fffffe0b | rw  | Scratchpad 3                                                     |
 | ffffff00 |  w  | Value to write to color buffer on clear (ARGB)                   |
 | ffffff01 |  w  | Value to write to depth buffer on clear (Float32)                |
-| ffffff02 |  w  | Configuration flags for tile writing                             |
+| ffffff02 |  w  | Configuration flags for tile writing<sup>3</sup>                 |
 | ffffff04 |  w  | Fragment Shader Base Address (Low)                               |
 | ffffff05 |  w  | Fragment Shader Base Address (High)                              |
 | ffffff06 |  w  | Number of varying variables passed to fragment shader            |
@@ -105,8 +107,8 @@ indices, not bytes.
 | ffffff09 |  w  | Tile Output Memory Address (Low)                                 |
 | ffffff0a |  w  | Tile Output Memory Address (High)                                |
 | ffffff0b |  w  | Tile output stride: bytes between the start of two adjacent rows |
-| ffffff0c |  w  | Trigger register to begin writing tile                           |
-| ffffff0d |  w  | Trigger register to begin clearing tile (depth + color)          |
+| ffffff0c |  w  | Trigger register to begin writing tile (value ignored)           |
+| ffffff0d |  w  | Trigger register to begin clearing tile (both depth + color)     |
 | ffffff0e |  w  | Push vertex parameter memory address to triangle setup           |
 | ffffff0f |  w  | Set fence flag on next triangle                                  |
 | ffffff20 |  w  | Start of attribute arrays...                                     |
@@ -120,6 +122,13 @@ indices, not bytes.
 
 2. Scratchpad registers are accessible both from the host and command processor and
    are used for communication.
+3. Tile configuration flags
+
+    | bit | meaning                         |
+    |-----|---------------------------------|
+    |  0  | Enable depth write              |
+    |  1  | Enable depth check              |
+    |  2  | Enable alpha blending           |
 
 The command processor can't access system memory directly, but rather uses a DMA engine.
 To initiate a DMA transfer, the firmware writes the 64-bit host memory source address
@@ -127,7 +136,7 @@ into the source address low/high registers, followed by the transfer length in 8
 bus transfers minus one. For example, write 0 for 8 bytes, or 15 for 128 bytes. The
 source address must be 8-byte aligned. Writing the DMA length starts the transfer.
 Bit 0 of the DmaStatus register will be zero until the next 32-bit word is available.
-The processor reads each 8-byte transfer as two 32-bit words, low word first, waiting
+The processor reads each 8-byte transfer as two 32-bit words, low address first, waiting
 for data availability before each read.
 
 It is illegal for the processor to start another DMA transfer until it has
