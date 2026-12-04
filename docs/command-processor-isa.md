@@ -5,24 +5,29 @@
 The Command Processor contains a small RISC core which runs a program
 that reads command buffers from shared memory and coordinates activity
 across the GPU pipeline units. It has a few kilobytes of local SRAM for
-instructions and data. The command program is uploaded from the host via
-a dedicated write port.
+a shared instructions and data memory. The command program is uploaded
+from the host via a dedicated write port.
 
 ## Instruction Format
 
-All instructions are 32 bits wide and use a single command format consisting
-of a 18-bit signed immediate, three 3-bit register identifiers (supporting 8
-general purpose registers), and a 5-bit opcode. Register 0 is hard-wired to
-always be zero.
+All instructions are 32 bits and are encoded in a single format:
+three 3-bit register identifiers (supporting 8 general purpose registers),
+an 18-bit signed immediate, and a 5-bit opcode. Register 0 is hard-wired to
+always be zero. The `imm` field is sign extended to 32-bits for all
+instruction forms.
+
+Add program counter and register address are in units of 4-byte words.
 
 ```
- 31                                 14 13 12 11  9 8   5 4       0
+ 31                                 14 13 11 10  8 7   5 4       0
 ├─┴─┴─┴─┴─┴─┴─┴─┴─┴─┴─┴─┴─┴─┴─┴─┴─┴─┴─┼─┴─┴─┼─┴─┴─┼─┴─┴─┼─┴─┴─┴─┴─┤
-│              imm (18)               │ rs2 │ rs1 │  rd │opcode(5)│
+│              imm (18)               │ rs1 │ rs0 │  rd │opcode(5)│
 └─────────────────────────────────────┴─────┴─────┴─────┴─────────┘
 ```
 
 ## Instruction Opcodes
+
+Note that unused opcodes currently do not raise a fault.
 
 | Opc | Mnemonic            | Description                                            |
 | --- | ------------------- | -------------------------------------------------------|
@@ -32,39 +37,43 @@ always be zero.
 |  3  | ADD rd, rs0, rs1    | Integer Addition                                       |
 |  4  | SUB rd, rs0, rs1    | Integer Subtraction                                    |
 |  5  | SLTU rd, rs0, rs1   | Set Less Than Unsigned                                 |
-|  6  | SLL rd, rs0, rs1    | Shift Left Logical                                     |
+|  6  | SLL rd, rs0, rs1    | Shift Left Logical<sup>1</sup>                         |
 |  7  | SRL rd, rs0, rs1    | Shift Right Logical                                    |
-|  8  | BEQ rs1, rs2, offs  | Branch if Equal: `if (rs1 == rs2) PC = imm`            |
-|  9  | BNE rs1, rs2, offs  | Branch if Not Equal: `if (rs1 != rs2) PC = imm`        |
-| 16  | ANDI rd, rs0, rs1   | Bitwise AND immediate                                  |
-| 17  | ORI rd, rs0, rs1    | Bitwise OR immediate                                   |
-| 18  | XORI rd, rs0, rs1   | Bitwise XOR immediate                                  |
-| 19  | ADDI rd, rs0, rs1   | Integer Addition immediate                             |
-| 20  | SUBI rd, rs0, rs1   | Integer Subtraction immediate                          |
-| 21  | SLTUI rd, rs0, rs1  | Set Less Than Unsigned immediate                       |
-| 22  | SLLI rd, rs0, rs1   | Shift Left Logical immediate                           |
-| 23  | SRLI rd, rs0, rs1   | Shift Right Logical immediate                          |
-| 26  | LW rd, imm(rs0)     | Load Word.<sup>1</sup>                                 |
-| 27  | SW rs1, imm(rs0)    | Store Word                                             |
+|  8  | BEQ rs0, rs1, imm   | Branch if Equal: `if (rs0 == rs1) PC = imm`            |
+|  9  | BNE rs0, rs1, imm   | Branch if Not Equal: `if (rs0 != rs1) PC = imm`        |
+| 16  | ANDI rd, rs0, imm   | Bitwise AND immediate                                  |
+| 17  | ORI rd, rs0, imm    | Bitwise OR immediate                                   |
+| 18  | XORI rd, rs0, imm   | Bitwise XOR immediate                                  |
+| 19  | ADDI rd, rs0, imm   | Integer Addition immediate                             |
+| 20  | SUBI rd, rs0, imm   | Integer Subtraction immediate                          |
+| 21  | SLTUI rd, rs0, imm  | Set Less Than Unsigned immediate                       |
+| 22  | SLLI rd, rs0, imm   | Shift Left Logical immediate                           |
+| 23  | SRLI rd, rs0, imm   | Shift Right Logical immediate                          |
+| 26  | LW rd, imm(rs0)     | Load Word <sup>2</sup> `rd = mem[rs0 + imm]`           |
+| 27  | SW rs1, imm(rs0)    | Store Word `mem[rs0 + imm] = rs1`                      |
 | 28  | MOVEHI rd, rs1, imm | Move High Immediate `rd = (imm << 14) + (rs1 & 0x3fff)`|
 | 29  | MOVEI rd, imm       | Move Immediate: `rd = imm`                             |
-| 30  | JAL rd, offs        | Jump and Link: `rd = PC + 4; PC = imm`                 |
-| 31  | JALR rd, rs1, offs  | Jump and Link Register: `rd = PC + 4; PC = rs1 + imm`  |
+| 30  | JAL rd, imm         | Jump and Link: `rd = PC + 1; PC = imm`                 |
+| 31  | JALR rd, rs0, imm   | Jump and Link Register: `rd = PC + 1; PC = rs0 + imm`  |
 
-1. Loads require a one-cycle delay slot before the loaded value can be safely used by
-a subsequent instruction. This can be a nop or an unrelated instruction.
+1. All shifts use only the low 5 bits of the shift amount and ignore higher bits.
+2. Loads require a one-instruction delay before the loaded value can be safely used by
+a subsequent instruction.
+
+There are no branch delay slots.
 
 Pseudo operations are instruction forms supported by the assembler, but
 actually encoded as other instruction types.
 
-| Pseudo op              | Encoding                      |
-|------------------------|-------------------------------|
-| nop                    | and rd, rs0, rs1              |
-| move rd, rs            | addi rd, rs0, 0               |
-| clear rd               | xor rd, rd, rd                |
-| b target               | beq rs, rs, target            |
-| bz rs, target          | beq rs, r0, target            |
-| bnz rs, target         | bne rs, r0, target            |
+| Pseudo op                  | Encoding                                   |
+|----------------------------|--------------------------------------------|
+| nop                        | and r0, r0, r0                             |
+| move rd, rs                | addi rd, rs0, 0                            |
+| clear rd                   | xor rd, rd, rd                             |
+| b target                   | beq r0, r0, target                         |
+| bz rs, target              | beq rs, r0, target                         |
+| bnz rs, target             | bne rs, r0, target                         |
+| loadi rs, <32-bit const>   | movei rs, c & 0x3fff, movehi rs, c >> 14   |
 
 
 ## Memory-Mapped Control Registers
@@ -77,12 +86,12 @@ indices, not bytes.
 | -------- | --- | ---------------------------------------------------------------- |
 | fffffe00 |  w  | DMA Source Address (Lower 32-bits)                               |
 | fffffe01 |  w  | DMA Source Address (Upper 32-bits)                               |
-| fffffe02 |  w  | DMA length in 8-byte transfers minus one (0-7)                   |
+| fffffe02 |  w  | DMA length in 8-byte transfers minus one                         |
 | fffffe03 |  r  | DMA Status                                                       |
 | fffffe04 |  r  | DMA data                                                         |
 | fffffe05 |  r  | Pipeline status flags<sup>1</sup>                                |
 | fffffe06 |  r  | Fence counter                                                    |
-| fffffe08 | rw  | Scratchpad 0                                                     |
+| fffffe08 | rw  | Scratchpad 0<sup>2</sup>                                         |
 | fffffe09 | rw  | Scratchpad 1                                                     |
 | fffffe0a | rw  | Scratchpad 2                                                     |
 | fffffe0b | rw  | Scratchpad 3                                                     |
@@ -110,14 +119,17 @@ indices, not bytes.
     |  0  | Triangle setup ready            |
     |  1  | Tile flush complete             |
 
+2. Scratchpad registers are accessible both from the host and command processor and
+   are used for communication.
+
 The command processor can't access system memory directly, but rather uses a DMA engine.
 To initiate a DMA transfer, the firmware writes the 64-bit host memory source address
-into the DmaAddrL and DmaAddrH registers, followed by the transfer length in 8-byte
+into the source address low/high registers, followed by the transfer length in 8-byte
 bus transfers minus one. For example, write 0 for 8 bytes, or 15 for 128 bytes. The
 source address must be 8-byte aligned. Writing the DMA length starts the transfer.
 Bit 0 of the DmaStatus register will be zero until the next 32-bit word is available.
 The processor reads each 8-byte transfer as two 32-bit words, low word first, waiting
 for data availability before each read.
 
-It is illegal for the processor to start another transaction until it has
+It is illegal for the processor to start another DMA transfer until it has
 fully read all words that were requested.
