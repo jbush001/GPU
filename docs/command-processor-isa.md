@@ -2,21 +2,20 @@
 
 ## Overview
 
-The Command Processor contains a small RISC core which runs a program
-that reads command buffers from shared memory and coordinates activity
-across the GPU pipeline units. It uses a unified local SRAM (8 KB)
-for instructions and data.. The command program is uploaded
-from the host via a dedicated write port.
+The Command Processor contains a small RISC core which reads command buffers
+from shared memory and coordinates activity across the GPU pipeline units.
+It stores instructions and data in a small unified local SRAM. It runs a
+command program uploaded from the host via a dedicated write port.
 
 ## Instruction Format
 
-All instructions are 32 bits and are encoded in a single format:
-three 3-bit register identifiers (supporting 8 general purpose registers),
-an 18-bit signed immediate, and a 5-bit opcode. Register 0 is hard-wired to
-always be zero. The `imm` field is sign extended to 32-bits for all
-instruction forms.
+All instructions are 32 bits and are encoded in a single format: three 3-bit
+register identifiers (supporting 8 general purpose registers), an 18-bit signed
+immediate, and a 5-bit opcode. Register 0 is hard-wired to always be zero.
+The `imm` field is sign extended to 32-bits for all instruction forms.
 
-Program counter and register address are in units of 4-byte words.
+All addressing is word (not byte) oriented, including PC addresses, and
+load/store addresses.
 
 ```
  31                                 14 13 11 10  8 7   5 4       0
@@ -27,7 +26,7 @@ Program counter and register address are in units of 4-byte words.
 
 ## Instruction Opcodes
 
-Note that unused opcodes currently do not raise a fault.
+Undefined opcodes currently do not raise a fault.
 
 | Opc | Mnemonic            | Description                                            |
 | --- | ------------------- | -------------------------------------------------------|
@@ -36,7 +35,7 @@ Note that unused opcodes currently do not raise a fault.
 |  2  | XOR rd, rs0, rs1    | Bitwise XOR                                            |
 |  3  | ADD rd, rs0, rs1    | Integer Addition                                       |
 |  4  | SUB rd, rs0, rs1    | Integer Subtraction                                    |
-|  5  | SLTU rd, rs0, rs1   | Set Less Than Unsigned                                 |
+|  5  | SLTU rd, rs0, rs1   | Set Less Than Unsigned `rd = rs0 < rs1`                |
 |  6  | SLL rd, rs0, rs1    | Shift Left Logical<sup>1</sup>                         |
 |  7  | SRL rd, rs0, rs1    | Shift Right Logical                                    |
 |  8  | BEQ rs0, rs1, imm   | Branch if Equal: `if (rs0 == rs1) PC = imm`            |
@@ -70,7 +69,7 @@ actually encoded as other instruction types.
 | Pseudo op                  | Encoding                                             |
 |----------------------------|------------------------------------------------------|
 | nop                        | and r0, r0, r0                                       |
-| move rd, rs                | addi rd, rs, 0                                      |
+| move rd, rs                | addi rd, rs, 0                                       |
 | clear rd                   | xor rd, rd, rd                                       |
 | b target                   | beq r0, r0, target                                   |
 | bz rs, target              | beq rs, r0, target                                   |
@@ -79,9 +78,8 @@ actually encoded as other instruction types.
 
 ## Memory-Mapped Control Registers
 
-The processor communicates with the host and GPU control units via special registers
-that are memory-mapped into the command processor address space. Addresses are word
-indices, not bytes.
+The processor communicates with the host and GPU control units via memory-mapped
+control registers.
 
 | Address  | R/W | Description                                                      |
 | -------- | --- | ---------------------------------------------------------------- |
