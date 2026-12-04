@@ -264,7 +264,6 @@ object CpOpcode {
   val LW     = 26.U
   val SW     = 27.U
   val MOVEHI = 28.U
-  val MOVEI  = 29.U
   val JAL    = 30.U
   val JALR   = 31.U
 }
@@ -311,7 +310,7 @@ class CpPipeline extends Module {
       CpOpcode.XOR, CpOpcode.ADD, CpOpcode.SUB, CpOpcode.SLTU,
       CpOpcode.SLL, CpOpcode.SRL, CpOpcode.ANDI, CpOpcode.ORI,
       CpOpcode.XORI, CpOpcode.ADDI, CpOpcode.SUBI, CpOpcode.SLTUI,
-      CpOpcode.SLLI, CpOpcode.SRLI, CpOpcode.MOVEI,
+      CpOpcode.SLLI, CpOpcode.SRLI,
       CpOpcode.MOVEHI).contains(opcode)
 
     def isLoad: Bool = opcode === CpOpcode.LW
@@ -376,16 +375,16 @@ class CpPipeline extends Module {
   // Stage 3: Execute/data memory access
   ///////////////////////////////////////////////////////////////////
   branchPc := idInstructionReg.imm.asUInt(intAddressWidth - 1, 0)
-  val exAluOp1 = bypassOperand(idInstructionReg.rs1, idOperand1Reg)
-  val exAluOp2 = Mux(idInstructionReg.isImmediate,
+  val exAluOp0 = bypassOperand(idInstructionReg.rs1, idOperand1Reg)
+  val exAluOp1 = Mux(idInstructionReg.isImmediate,
     idInstructionReg.getExtendedImm,
     bypassOperand(idInstructionReg.rs2, idOperand2Reg)
   )
 
-  val exMemoryAddress = exAluOp1 + idInstructionReg.getExtendedImm
+  val exMemoryAddress = exAluOp0 + idInstructionReg.getExtendedImm
   val addrIsMmio = exMemoryAddress(31, intAddressWidth).orR
   io.mmio.regWrite.bits.address := exMemoryAddress
-  io.mmio.regWrite.bits.data := exAluOp2
+  io.mmio.regWrite.bits.data := exAluOp1
   io.mmio.regWrite.valid := false.B
   io.mmio.regReadAddr.bits := exMemoryAddress
   io.mmio.regReadAddr.valid := false.B
@@ -396,21 +395,21 @@ class CpPipeline extends Module {
   val isLocalLoad = WireInit(false.B)
   when (idValidReg) {
     switch (idInstructionReg.opcode) {
-      is (CpOpcode.AND, CpOpcode.ANDI) { exAluResult := exAluOp1 & exAluOp2 }
-      is (CpOpcode.OR, CpOpcode.ORI) { exAluResult := exAluOp1 | exAluOp2 }
-      is (CpOpcode.XOR, CpOpcode.XORI) { exAluResult := exAluOp1 ^ exAluOp2 }
-      is (CpOpcode.ADD, CpOpcode.ADDI) { exAluResult := exAluOp1 + exAluOp2 }
-      is (CpOpcode.SUB, CpOpcode.SUBI) { exAluResult := exAluOp1 - exAluOp2 }
-      is (CpOpcode.SLTU, CpOpcode.SLTUI) { exAluResult := (exAluOp1 < exAluOp2).asUInt }
-      is (CpOpcode.SLL, CpOpcode.SLLI) { exAluResult := exAluOp1 << exAluOp2(4, 0) }
-      is (CpOpcode.SRL, CpOpcode.SRLI) { exAluResult := exAluOp1 >> exAluOp2(4, 0) }
+      is (CpOpcode.AND, CpOpcode.ANDI) { exAluResult := exAluOp0 & exAluOp1 }
+      is (CpOpcode.OR, CpOpcode.ORI) { exAluResult := exAluOp0 | exAluOp1 }
+      is (CpOpcode.XOR, CpOpcode.XORI) { exAluResult := exAluOp0 ^ exAluOp1 }
+      is (CpOpcode.ADD, CpOpcode.ADDI) { exAluResult := exAluOp0 + exAluOp1 }
+      is (CpOpcode.SUB, CpOpcode.SUBI) { exAluResult := exAluOp0 - exAluOp1 }
+      is (CpOpcode.SLTU, CpOpcode.SLTUI) { exAluResult := (exAluOp0 < exAluOp1).asUInt }
+      is (CpOpcode.SLL, CpOpcode.SLLI) { exAluResult := exAluOp0 << exAluOp1(4, 0) }
+      is (CpOpcode.SRL, CpOpcode.SRLI) { exAluResult := exAluOp0 >> exAluOp1(4, 0) }
       is (CpOpcode.BEQ) {
-        when (exAluOp1 === exAluOp2) {
+        when (exAluOp0 === exAluOp1) {
           branchTaken := true.B
         }
       }
       is (CpOpcode.BNE) {
-        when (exAluOp1 =/= exAluOp2) {
+        when (exAluOp0 =/= exAluOp1) {
           branchTaken := true.B
         }
       }
@@ -429,8 +428,7 @@ class CpPipeline extends Module {
           isLocalStore := true.B
         }
       }
-      is (CpOpcode.MOVEHI) { exAluResult := idInstructionReg.imm.asUInt ## exAluOp1(13, 0) }
-      is (CpOpcode.MOVEI) { exAluResult := idInstructionReg.imm.pad(dataWidth).asUInt  }
+      is (CpOpcode.MOVEHI) { exAluResult := idInstructionReg.imm.asUInt ## exAluOp0(13, 0) }
       is (CpOpcode.JAL) {
         branchTaken := true.B
       }
@@ -446,7 +444,7 @@ class CpPipeline extends Module {
   val memWriteEn = (io.halt && io.loadProgram.valid) || isLocalStore
   val exMemoryResult = intMem.readWrite(
     Mux(io.halt, imLoadAddressReg, exMemoryAddress),
-    Mux(io.halt, io.loadProgram.bits, exAluOp2),
+    Mux(io.halt, io.loadProgram.bits, exAluOp1),
     isLocalLoad || memWriteEn,
     memWriteEn
   )
@@ -479,7 +477,7 @@ class CpPipeline extends Module {
     }
 
     when (io.mmio.regWrite.valid || isLocalStore) {
-      printf(cf"${idPcReg}%x: mem[${exMemoryAddress}%x] = ${exAluOp2}%x\n")
+      printf(cf"${idPcReg}%x: mem[${exMemoryAddress}%x] = ${exAluOp1}%x\n")
     }
   }
 }

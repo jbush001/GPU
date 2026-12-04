@@ -61,7 +61,6 @@ INSTRS = {
     'lw': (26, FMT_LOAD),
     'sw': (27, FMT_STORE),
     'movehi': (28, FMT_RRI),
-    'movei': (29, FMT_RI),
     'jal': (30, FMT_JAL),
     'jalr': (31, FMT_JALR)
 }
@@ -225,21 +224,22 @@ class Assembler:
                 self.line_map.setdefault(lineno, []).append(len(self.code))
                 self.code.append(value)
         elif lookahead == 'nop':
-            self.emit_inst(lineno, 1, 0, 0, 0, 0)  # addi r0, r0, 0
+            self.emit_inst(lineno, INSTRS['and'][0], 0, 0, 0, 0)  # and r0, r0, 0
         elif lookahead == 'loadi':
-            # Load constant. This is a pseudo-instruction that expands to two
-            # instructions: movei and movehi.
+            # Load 32-bit constant. This is a pseudo-instruction that expands to two
+            # instructions to load the high and low portions of the value.
             rd = parse_reg_operand(lineno, next_token())
             match(',')
             raw_int = parse_word_operand(lineno, next_token())
-            self.emit_inst(lineno, INSTRS['movei'][0], rd, 0, 0, raw_int & 0x3fff)
-            self.emit_inst(lineno, INSTRS['movehi'][0], rd, rd, 0, (raw_int >> 14) & 0x3ffff)
+            self.emit_inst(lineno, INSTRS['ori'][0], rd, 0, 0, raw_int & 0x1ffff)
+            if (raw_int >> 17) != 0:
+                self.emit_inst(lineno, INSTRS['movehi'][0], rd, rd, 0, (raw_int >> 14) & 0x3ffff)
         elif lookahead == 'lea':
             rd = parse_reg_operand(lineno, next_token())
             match(',')
             target_label = next_token()
             self.add_fixup('imm', target_label, lineno)
-            self.emit_inst(lineno, INSTRS['movei'][0], rd, 0, 0, 0)
+            self.emit_inst(lineno, INSTRS['ori'][0], rd, 0, 0, 0)
         elif lookahead == 'move':
             # Pseudo-instruction that expands to addi rd, rs, 0
             rd = parse_reg_operand(lineno, next_token())
@@ -312,8 +312,6 @@ class Assembler:
                         match(')')
                     else:
                         ptr_reg = 0
-
-                    print(f"ldst with direct address: imm={imm:x}")
                 elif lookahead == '(':
                     # Bare register
                     imm = 0

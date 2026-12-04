@@ -151,7 +151,7 @@ load_shader_state:
                     addi    r6, r6, 1
                     jalr    r7, r7
 
-halt:               movei   r1, 1
+halt:               loadi   r1, 1
                     sw      r1, halted               ; Set halted flag
                     lw      r2, SCRATCHPAD_1         ; End of ring
                     nop
@@ -194,7 +194,7 @@ triangle_loop:      lw      r1, PIPELINE_FLAGS       ; Pipeline flags
 
                     xori    r1, r5, 1                ; Is this the last triangle?
                     bnz     r1, push_verts
-                    movei   r1, 1
+                    loadi   r1, 1
                     sw      r1, FENCE                ; Set the fence flag
 push_verts:         jal     r7, get_next_word        ; Grab vertex 1 address
                     sw      r1, VERTEX_VPM_ADDR      ; Push to triangle setup

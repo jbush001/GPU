@@ -223,9 +223,9 @@ class CommandProcessorTests extends AnyFunSuite with ChiselSim with TestHelpers 
       loadProgram(dut, assembleProgram(
         """
           |           loadi r1, 0xf00d1234
-          |           movei r2, 0           ; result
-          |           movei r3, 32          ; loop counter
-          |           movei r4, 1 ; mask
+          |           clear r2              ; result
+          |           loadi r3, 32          ; loop counter
+          |           loadi r4, 1 ; mask
           |loop:      slli r2, r2, 1
           |           and r5, r1, r4
           |           or r2, r2, r5
@@ -299,9 +299,9 @@ class CommandProcessorTests extends AnyFunSuite with ChiselSim with TestHelpers 
         """
           |             loadi r1, 123
           |             sw r1, -512(r0)   ; DMA base address low
-          |             movei r2, 3
+          |             loadi r2, 3
           |             sw r2, -510(r0)   ; Four 8-byte transfers minus one
-          |             movei r2, 8       ; Number of 32-bit words to read
+          |             loadi r2, 8       ; Number of 32-bit words to read
           |read_loop:
           |wait_ready:  lw r1, -509(r0)   ; DMA status
           |             bz r1, wait_ready

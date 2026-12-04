@@ -52,7 +52,6 @@ Note that unused opcodes currently do not raise a fault.
 | 26  | LW rd, imm(rs0)     | Load Word <sup>2</sup> `rd = mem[rs0 + imm]`           |
 | 27  | SW rs1, imm(rs0)    | Store Word `mem[rs0 + imm] = rs1`                      |
 | 28  | MOVEHI rd, rs1, imm | Move High Immediate `rd = (imm << 14) + (rs1 & 0x3fff)`|
-| 29  | MOVEI rd, imm       | Move Immediate: `rd = imm`                             |
 | 30  | JAL rd, imm         | Jump and Link: `rd = PC + 1; PC = imm`                 |
 | 31  | JALR rd, rs0, imm   | Jump and Link Register: `rd = PC + 1; PC = rs0 + imm`  |
 
@@ -73,7 +72,7 @@ actually encoded as other instruction types.
 | b target                   | beq r0, r0, target                         |
 | bz rs, target              | beq rs, r0, target                         |
 | bnz rs, target             | bne rs, r0, target                         |
-| loadi rs, <32-bit const>   | movei rs, c & 0x3fff, movehi rs, c >> 14   |
+| loadi rd, <32-bit const>   | movehi rd, c >> 14, ori rd, rd, c & 0x3fff |
 
 
 ## Memory-Mapped Control Registers
