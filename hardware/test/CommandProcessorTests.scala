@@ -130,7 +130,6 @@ class CommandProcessorTests extends AnyFunSuite with ChiselSim with TestHelpers 
           |           beq r4, r2, sort_done
           |inner:     lw r3, (r1)
           |           lw r4, 1(r1)
-          |           nop
           |           sltu r5, r4, r3
           |           bz r5, noswap
           |           ; swap
@@ -147,7 +146,6 @@ class CommandProcessorTests extends AnyFunSuite with ChiselSim with TestHelpers 
           |           lea r1, data        ; source pointer
           |           lea r2, data_end    ; end pointer
           |out_loop:  lw r3, (r1)
-          |           nop
           |           sw r3, -256(r0)     ; write out
           |           addi r1, r1, 1
           |           bne r1, r2, out_loop
@@ -199,12 +197,10 @@ class CommandProcessorTests extends AnyFunSuite with ChiselSim with TestHelpers 
           |           sw r1, 2(r6)      ; Save this return value
           |
           |           lw r1, 1(r6)      ; Restore original argument
-          |           nop
           |           addi r1, r1, -2
           |           jal r7, fib       ; Call fib(n - 2)
           |
           |           lw r2, 2(r6)      ; Load first result
-          |           nop
           |           add r1, r1, r2    ; Add two results together
           |           lw r7, (r6)       ; restore return address
           |           addi r6, r6, 3    ; Deallocate stack frame
@@ -306,7 +302,6 @@ class CommandProcessorTests extends AnyFunSuite with ChiselSim with TestHelpers 
           |wait_ready:  lw r1, -509(r0)   ; DMA status
           |             bz r1, wait_ready
           |             lw r1, -508(r0)   ; DMA data
-          |             nop
           |             sw r1, -256(r0)   ; store to output
           |             addi r2, r2, -1
           |             bnz r2, read_loop
@@ -323,12 +318,9 @@ class CommandProcessorTests extends AnyFunSuite with ChiselSim with TestHelpers 
       loadProgram(dut, assembleProgram(
         """
           |           lw r1, -506(r0)   ; Fence register
-          |           nop
           |           sw r1, -256(r0)   ; Write to output
           |           sw r1, -1(r0)     ; Halt
-          |           nop
           |           lw r1, -506(r0)   ; Fence register
-          |           nop
           |           sw r1, -256(r0)   ; Write to output
           |           sw r1, -1(r0)     ; Halt
           |""".stripMargin
@@ -350,12 +342,9 @@ class CommandProcessorTests extends AnyFunSuite with ChiselSim with TestHelpers 
       loadProgram(dut, assembleProgram(
         """
           |           lw r1, -507(r0)   ; Flags register
-          |           nop
           |           sw r1, -256(r0)   ; Write to output
           |           sw r1, -1(r0)     ; Halt
-          |           nop
           |           lw r1, -507(r0)   ; Flags register
-          |           nop
           |           sw r1, -256(r0)   ; Write to output
           |           sw r1, -1(r0)     ; Halt
           |""".stripMargin

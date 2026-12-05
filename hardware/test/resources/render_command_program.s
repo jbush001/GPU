@@ -63,7 +63,6 @@ _start:             loadi   r6, 1024                 ; Load stack pointer
 
 idle_wait:          lw      r2, SCRATCHPAD_0         ; Beginning of ring
                     lw      r3, SCRATCHPAD_1         ; End of ring
-                    nop
                     beq     r2, r3, idle_wait        ; Buffer empty, wait
 
                     sw      r0, halted               ; Clear halted flag
@@ -75,7 +74,6 @@ idle_wait:          lw      r2, SCRATCHPAD_0         ; Beginning of ring
                     sw      r5, DMA_LENGTH           ; Store DMA length, start transfer
 
 cmd_loop:           lw      r5, halted               ; Read halted flag
-                    nop
                     bnz     r5, idle_wait            ; Done for now
 
                     jal     r7, get_next_word        ; Read command header
@@ -104,7 +102,6 @@ command_table:      .word   no_op
 ; Out:      r1  Next command word
 ; ------------------------------------------------------------------------------
 get_next_word:      lw      r1, DMA_STATUS           ; DMA status
-                    nop
                     bz      r1, get_next_word        ; wait until available
                     lw      r1, DMA_DATA
                     jalr    r0, r7
@@ -128,7 +125,6 @@ flush_tile:         subi    r6, r6, 1
                     sw      r1, TILE_WRITE_STRIDE
                     sw      r0, TILE_WRITE_START     ; Select color buffer
 wait_flush:         lw      r2, PIPELINE_FLAGS       ; Pipeline flags
-                    nop
                     andi    r2, r2, PF_TILE_WR_DONE  ; Bit 1 is tile writer done
                     bz      r2, wait_flush
                     lw      r7, (r6)                 ; Pop return address from stack
@@ -154,7 +150,6 @@ load_shader_state:
 halt:               loadi   r1, 1
                     sw      r1, halted               ; Set halted flag
                     lw      r2, SCRATCHPAD_1         ; End of ring
-                    nop
                     sw      r2, SCRATCHPAD_0         ; Beginning of ring
                     jalr    r0, r7
 
@@ -176,7 +171,6 @@ set_tile_offset:    subi    r6, r6, 1
 ; ------------------------------------------------------------------------------
 clear_tile:         sw      r0, TILE_CLEAR_START
 wait_clear:         lw      r2, PIPELINE_FLAGS       ; Pipeline flags
-                    nop
                     andi    r2, r2, PF_TILE_WR_DONE  ; Bit 1 is tile writer done
                     bz      r2, wait_clear
                     jalr    r7, r7
@@ -188,7 +182,6 @@ draw_triangles:     subi    r6, r6, 1
                     jal     r7, get_next_word        ; Get triangle count
                     move    r5, r1                   ; r5 will maintain the count for the rest of this
 triangle_loop:      lw      r1, PIPELINE_FLAGS       ; Pipeline flags
-                    nop
                     andi    r1, r1, PF_TRI_SETUP_RDY ; Bit 1 is triangle setup ready
                     bz      r1, triangle_loop        ; Not ready so wait
 

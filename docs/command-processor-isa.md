@@ -48,15 +48,12 @@ Undefined opcodes currently do not raise a fault.
 | 21  | SLTUI rd, rs0, imm  | Set Less Than Unsigned immediate                       |
 | 22  | SLLI rd, rs0, imm   | Shift Left Logical immediate                           |
 | 23  | SRLI rd, rs0, imm   | Shift Right Logical immediate                          |
-| 26  | LW rd, imm(rs0)     | Load Word <sup>2</sup> `rd = mem[rs0 + imm]`           |
+| 26  | LW rd, imm(rs0)     | Load Word `rd = mem[rs0 + imm]`                        |
 | 27  | SW rs1, imm(rs0)    | Store Word `mem[rs0 + imm] = rs1`                      |
 | 28  | MOVEHI rd, rs0, imm | Move High Immediate `rd = (imm << 14) + (rs0 & 0x3fff)`|
 | 31  | JALR rd, rs0, imm   | Jump and Link Register: `rd = PC + 1; PC = rs0 + imm`  |
 
 1. All shifts use only the low 5 bits of the shift amount and ignore higher bits.
-2. Loads require a one-instruction delay before the loaded value can be safely used by
-a subsequent instruction. This is not hardware enforced and must be managed by the
-programmer.
 
 There are no branch delay slots.
 
