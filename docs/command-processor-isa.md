@@ -50,7 +50,7 @@ Undefined opcodes currently do not raise a fault.
 | 23  | SRLI rd, rs0, imm   | Shift Right Logical immediate                          |
 | 26  | LW rd, imm(rs0)     | Load Word <sup>2</sup> `rd = mem[rs0 + imm]`           |
 | 27  | SW rs1, imm(rs0)    | Store Word `mem[rs0 + imm] = rs1`                      |
-| 28  | MOVEHI rd, rs1, imm | Move High Immediate `rd = (imm << 14) + (rs1 & 0x3fff)`|
+| 28  | MOVEHI rd, rs0, imm | Move High Immediate `rd = (imm << 14) + (rs0 & 0x3fff)`|
 | 31  | JALR rd, rs0, imm   | Jump and Link Register: `rd = PC + 1; PC = rs0 + imm`  |
 
 1. All shifts use only the low 5 bits of the shift amount and ignore higher bits.
@@ -60,7 +60,7 @@ programmer.
 
 There are no branch delay slots.
 
-There is not arithmetic shift right currently.
+There is no arithmetic shift right instruction currently.
 
 Pseudo operations are instruction forms supported by the assembler, but
 actually encoded as other instruction types.
@@ -76,6 +76,18 @@ actually encoded as other instruction types.
 | loadi rd, <32-bit const>   | ori rd, r0, c & 0x3fff / movehi rd, rd, c >> 14      |
 | jal rd, target             | jalr rd, r0, target                                  |
 
+Additionally, there are a number of variants of load/store instruction forms:
+
+    lw r2, label      ; Converts to lw r2, r0, <label addr>
+    lw r2, 0x1234     ; Constant address, for MMIO. Converts to lw r2, r0, 0x1234
+    lw r2, label(r3)  ; Enables table lookup, converts to lw r2, r3, <label addr>
+    lw r2, 13(r3)     ; Fixed access from a register, for structure element access
+
+Data can be reserved in the assembler using two directives (usually paired with a label)
+
+    foo: .word 0xabcd     ; reserves 1 word of value 0xabcd
+    bar: .fill 23, 0x12345678 ; repeats 0x12345678 23 times
+
 ## Memory-Mapped Control Registers
 
 The processor communicates with the host and GPU control units via memory-mapped
@@ -83,10 +95,10 @@ control registers.
 
 | Address  | R/W | Description                                                      |
 | -------- | --- | ---------------------------------------------------------------- |
-| fffffe00 |  w  | DMA Source Address (Lower 32-bits)                               |
-| fffffe01 |  w  | DMA Source Address (Upper 32-bits)                               |
+| fffffe00 |  w  | DMA source address (Lower 32-bits)                               |
+| fffffe01 |  w  | DMA source address (Upper 32-bits)                               |
 | fffffe02 |  w  | DMA length in 8-byte transfers minus one                         |
-| fffffe03 |  r  | DMA Status                                                       |
+| fffffe03 |  r  | DMA status                                                       |
 | fffffe04 |  r  | DMA data                                                         |
 | fffffe05 |  r  | Pipeline status flags<sup>1</sup>                                |
 | fffffe06 |  r  | Fence counter                                                    |
@@ -97,13 +109,13 @@ control registers.
 | ffffff00 |  w  | Value to write to color buffer on clear (ARGB)                   |
 | ffffff01 |  w  | Value to write to depth buffer on clear (Float32)                |
 | ffffff02 |  w  | Configuration flags for tile writing<sup>3</sup>                 |
-| ffffff04 |  w  | Fragment Shader Base Address (Low)                               |
-| ffffff05 |  w  | Fragment Shader Base Address (High)                              |
+| ffffff04 |  w  | Fragment shader base address (Low)                               |
+| ffffff05 |  w  | Fragment shader base address (High)                              |
 | ffffff06 |  w  | Number of varying variables passed to fragment shader            |
 | ffffff07 |  w  | X offset for the current tile                                    |
 | ffffff08 |  w  | Y offset for the current tile                                    |
-| ffffff09 |  w  | Tile Output Memory Address (Low)                                 |
-| ffffff0a |  w  | Tile Output Memory Address (High)                                |
+| ffffff09 |  w  | Tile output memory address (Low)                                 |
+| ffffff0a |  w  | Tile output memory address (High)                                |
 | ffffff0b |  w  | Tile output stride: bytes between the start of two adjacent rows |
 | ffffff0c |  w  | Trigger register to begin writing tile (value ignored)           |
 | ffffff0d |  w  | Trigger register to begin clearing tile (both depth + color)     |
@@ -143,32 +155,33 @@ fully read all words that were requested.
 ## Design Notes
 
 Because the Command Processor orchestrates coarse-grained work, such as tile
-setup, shader state updates, and primitive submissions, its throughput
-requirements are modest compared to downstream execution units, easily allowing
-hundreds of cycles per command packet without becoming a bottleneck. Using a
-programmable processor instead of hard coded state machine logic provides more
-flexibility and simplifies hardware verification.
+setup, shader state updates, and draw calls, its throughput requirements are
+modest compared to downstream execution units, allowing a hundred cycles per
+command packet without becoming a bottleneck. Using a programmable processor
+instead of hard coded state machine logic provides more flexibility and
+simplifies the hardware design.
 
 The Command Processor's workload is relatively simple, so the primary design goal
 is keeping the core lightweight and area-efficient. The initial implementation was
-based on the RISC-V instruction set, but it was overkill and maintaining compatibility
-left significant area optimizations on the table. Once I started modifying it,
-standard toolchain compatibility was lost anyway, removing the any benefits of
-sticking with RISC-V.
+based on the RISC-V instruction set, but it was overkill and maintaining
+compatibility left significant area optimizations on the table. Modifying it
+lost standard toolchain compatibility anyway, removing any benefits of sticking
+with RISC-V.
 
-One of the biggest consumers of area was the register file and its associated muxes.
-Reducing from 32 registers to 8 cut this significantly. This in turn reduced the
-register fields to 3 bits, saving 6 bits total for 3 operands, and allowing the
-immediate field to expand to 18 bits. Because the processor runs entirely out of a
-kilobytes of local SRAM and accesses system memory via programmed DMA, an 18-bit
-immediate is wide enough to address the entire local memory space directly. This
-eliminated the need for PC-relative branches or register-offset address generation
-for static data. As a result, every instruction fits cleanly into a single, fixed
-format substantially simplifying the decoder.
+One of the biggest consumers of area was the register file and its associated
+muxes. Reducing from 32 registers to 8 cut this significantly. This in turn
+reduced the register fields to 3 bits, saving 6 bits total for 3 operands,
+and allowing the immediate field to expand to 18 bits. Because the processor
+runs out of kilobytes of internal SRAM and accesses system memory via
+programmed DMA, an 18-bit immediate is wide enough to address the entire
+local memory space. This eliminated the need for PC-relative branches or
+register-offset address generation for static data. As a result, every
+instruction fits cleanly into a single, fixed format substantially simplifying
+the decoder.
 
-Given the tiny 8-register file, dedicating a slot to a hardwired zero register (r0)
-initially felt wasteful. However, after experimenting without one, adding r0 back turned
-out to be a clear net win: it allowed eliminating several redundant instructions (like
-dedicated moves and zero-comparison branches) while actually reducing overall register
-pressure, since common idioms no longer needed to tie up a general-purpose register
-just to hold zero.
+Given the tiny 8-register file, dedicating a slot to a hardwired zero register
+(r0) initially felt wasteful. However, after experimenting without one, adding
+r0 back turned out to be a clear net win: it allowed eliminating several
+redundant instructions (like dedicated moves and zero-comparison branches)
+while actually reducing register pressure, since common idioms no longer
+needed to tie up a general-purpose register just to hold zero.
