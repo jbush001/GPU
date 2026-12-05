@@ -24,11 +24,11 @@ class TileWriterTests extends AnyFunSuite with ChiselSim with TestHelpers {
   implicit val cfg: GpuConfig = GpuConfig(tileSizePixels = 4)
 
   def writeControl(dut: TileWriter, address: UInt, data: Long): Unit = {
-    dut.io.controlBus.regWrite.bits.address.poke(address)
-    dut.io.controlBus.regWrite.bits.data.poke(data)
-    dut.io.controlBus.regWrite.valid.poke(true.B)
+    dut.io.controlRegWrite.bits.address.poke(address)
+    dut.io.controlRegWrite.bits.data.poke(data)
+    dut.io.controlRegWrite.valid.poke(true.B)
     dut.clock.step()
-    dut.io.controlBus.regWrite.valid.poke(false.B)
+    dut.io.controlRegWrite.valid.poke(false.B)
   }
 
   def pokeColor(dut: TileWriter, argb: Int): Unit = {
@@ -43,14 +43,14 @@ class TileWriterTests extends AnyFunSuite with ChiselSim with TestHelpers {
 
   test("flush") {
     simulate(new TileWriter) { dut =>
-      dut.io.controlBus.regWrite.valid.poke(false.B)
+      dut.io.controlRegWrite.valid.poke(false.B)
       dut.io.flushData.valid.poke(false.B)
       dut.io.writePort.data.ready.poke(true.B)
 
-      writeControl(dut, ControlRegisterIndex.TileWriteAddressL, 0x100)
-      writeControl(dut, ControlRegisterIndex.TileWriteAddressH, 0x2)
-      writeControl(dut, ControlRegisterIndex.TileWriteStride, 24)
-      writeControl(dut, ControlRegisterIndex.TileWriteStart, RenderBufferId.Color.litValue.toLong)
+      writeControl(dut, ControlRegIndex.TileWriteAddressL, 0x100)
+      writeControl(dut, ControlRegIndex.TileWriteAddressH, 0x2)
+      writeControl(dut, ControlRegIndex.TileWriteStride, 24)
+      writeControl(dut, ControlRegIndex.TileWriteStart, RenderBufferId.Color.litValue.toLong)
 
       for (row <- 0 until cfg.tileSizePixels) {
         dut.io.writePort.burst.valid.expect(true.B)
@@ -89,11 +89,11 @@ class TileWriterTests extends AnyFunSuite with ChiselSim with TestHelpers {
 
   test("clear") {
     simulate(new TileWriter) { dut =>
-      dut.io.controlBus.regWrite.valid.poke(false.B)
+      dut.io.controlRegWrite.valid.poke(false.B)
       dut.io.flushData.valid.poke(false.B)
       dut.io.writePort.data.ready.poke(true.B)
 
-      writeControl(dut, ControlRegisterIndex.TileClearStart, RenderBufferId.Depth.litValue.toLong)
+      writeControl(dut, ControlRegIndex.TileClearStart, RenderBufferId.Depth.litValue.toLong)
       dut.io.writePort.burst.valid.expect(false.B)
       dut.io.flushData.valid.poke(true.B)
       pokeColor(dut, 0)

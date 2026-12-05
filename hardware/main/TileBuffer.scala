@@ -59,7 +59,7 @@ class ColorQuad(implicit val cfg: GpuConfig) extends Quad {
 class TileBuffer(implicit cfg: GpuConfig) extends Module {
   val io = IO(new Bundle {
     val colorQuad = Flipped(Valid(new ColorQuad))
-    val controlBus = Flipped(new ControlBus)
+    val controlRegWrite = Flipped(Valid(new ControlRegWrite))
     val flushData = Decoupled(new Bundle {
       val depth = Float32()
       val color = Color()
@@ -76,24 +76,24 @@ class TileBuffer(implicit cfg: GpuConfig) extends Module {
   val enableBlendReg = RegInit(false.B)
 
   // Handle configuration register writes from [[CommandProcessor]]
-  when (io.controlBus.regWrite.valid) {
-    switch (io.controlBus.regWrite.bits.address) {
-      is (ControlRegisterIndex.ClearColor) {
-        clearColorReg := Color.fromArgb32(io.controlBus.regWrite.bits.data)
+  when (io.controlRegWrite.valid) {
+    switch (io.controlRegWrite.bits.address) {
+      is (ControlRegIndex.ClearColor) {
+        clearColorReg := Color.fromArgb32(io.controlRegWrite.bits.data)
       }
-      is (ControlRegisterIndex.ClearDepth) {
-        clearDepthReg := Float32(io.controlBus.regWrite.bits.data)
+      is (ControlRegIndex.ClearDepth) {
+        clearDepthReg := Float32(io.controlRegWrite.bits.data)
       }
-      is (ControlRegisterIndex.TileWriteFlags) {
-        enableDepthWriteReg := io.controlBus.regWrite.bits.data(0)
-        enableDepthCheckReg := io.controlBus.regWrite.bits.data(1)
-        enableBlendReg := io.controlBus.regWrite.bits.data(2)
+      is (ControlRegIndex.TileWriteFlags) {
+        enableDepthWriteReg := io.controlRegWrite.bits.data(0)
+        enableDepthCheckReg := io.controlRegWrite.bits.data(1)
+        enableBlendReg := io.controlRegWrite.bits.data(2)
       }
-      is (ControlRegisterIndex.TileWriteStart) {
+      is (ControlRegIndex.TileWriteStart) {
         startFlush := true.B
-        flushBufferSelReg := io.controlBus.regWrite.bits.data(0).asTypeOf(RenderBufferId())
+        flushBufferSelReg := io.controlRegWrite.bits.data(0).asTypeOf(RenderBufferId())
       }
-      is (ControlRegisterIndex.TileClearStart) {
+      is (ControlRegIndex.TileClearStart) {
         startFlush := true.B
         flushBufferSelReg := RenderBufferId.Color
       }

@@ -50,19 +50,19 @@ class TriangleSetupTests extends AnyFunSuite with ChiselSim with TestHelpers {
   }
 
   def writeControlReg(dut: TriangleSetup, address: UInt, data: Int): Unit = {
-    dut.io.controlBus.regWrite.valid.poke(true.B)
-    dut.io.controlBus.regWrite.bits.address.poke(address)
-    dut.io.controlBus.regWrite.bits.data.poke(data)
+    dut.io.controlRegWrite.valid.poke(true.B)
+    dut.io.controlRegWrite.bits.address.poke(address)
+    dut.io.controlRegWrite.bits.data.poke(data)
     dut.clock.step()
-    dut.io.controlBus.regWrite.valid.poke(false.B)
+    dut.io.controlRegWrite.valid.poke(false.B)
   }
 
   def submitParams(dut: TriangleSetup, params: InputParams, outVaryingCoeffs: Array[Float]): Option[Int] = {
-    writeControlReg(dut, ControlRegisterIndex.NumVaryings, params.varyings(0).length)
-    writeControlReg(dut, ControlRegisterIndex.TileOffsetX, params.tileLeft)
-    writeControlReg(dut, ControlRegisterIndex.TileOffsetY, params.tileTop)
-    writeControlReg(dut, ControlRegisterIndex.FragmentShaderAddrL, 0x100)
-    writeControlReg(dut, ControlRegisterIndex.FragmentShaderAddrH, 0x2)
+    writeControlReg(dut, ControlRegIndex.NumVaryings, params.varyings(0).length)
+    writeControlReg(dut, ControlRegIndex.TileOffsetX, params.tileLeft)
+    writeControlReg(dut, ControlRegIndex.TileOffsetY, params.tileTop)
+    writeControlReg(dut, ControlRegIndex.FragmentShaderAddrL, 0x100)
+    writeControlReg(dut, ControlRegIndex.FragmentShaderAddrH, 0x2)
 
     val vertexParamMem = Array.fill(16, 1024)(0)
     val baseRows = Array(1, 3, 7)
@@ -94,10 +94,10 @@ class TriangleSetupTests extends AnyFunSuite with ChiselSim with TestHelpers {
       (baseColumns(vertexI) << log2Up(cfg.shaderVectorLanes)) | baseRows(vertexI)
     }
 
-    writeControlReg(dut, ControlRegisterIndex.Fence, 1)
-    writeControlReg(dut, ControlRegisterIndex.VertexVpmAddr, getVpmAddr(0))
-    writeControlReg(dut, ControlRegisterIndex.VertexVpmAddr, getVpmAddr(1))
-    writeControlReg(dut, ControlRegisterIndex.VertexVpmAddr, getVpmAddr(2))
+    writeControlReg(dut, ControlRegIndex.Fence, 1)
+    writeControlReg(dut, ControlRegIndex.VertexVpmAddr, getVpmAddr(0))
+    writeControlReg(dut, ControlRegIndex.VertexVpmAddr, getVpmAddr(1))
+    writeControlReg(dut, ControlRegIndex.VertexVpmAddr, getVpmAddr(2))
 
     var triangleId = Option.empty[Int]
 

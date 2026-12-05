@@ -63,7 +63,7 @@ class TriangleSetup(implicit cfg: GpuConfig) extends Module {
       val value = Float32()
     })
 
-    val controlBus = Flipped(new ControlBus)
+    val controlRegWrite = Flipped(Valid(new ControlRegWrite))
   })
 
   val numVaryingsReg = RegInit(0.U(5.W))
@@ -77,28 +77,28 @@ class TriangleSetup(implicit cfg: GpuConfig) extends Module {
   val nextVertexIndexReg = RegInit(0.U(2.W))
   val startTriangleReg = RegInit(false.B)
 
-  when (io.controlBus.regWrite.valid) {
-    switch (io.controlBus.regWrite.bits.address) {
-      is (ControlRegisterIndex.FragmentShaderAddrL) {
-        fragShaderAddrReg(0) := io.controlBus.regWrite.bits.data
+  when (io.controlRegWrite.valid) {
+    switch (io.controlRegWrite.bits.address) {
+      is (ControlRegIndex.FragmentShaderAddrL) {
+        fragShaderAddrReg(0) := io.controlRegWrite.bits.data
       }
-      is (ControlRegisterIndex.FragmentShaderAddrH) {
-        fragShaderAddrReg(1) := io.controlBus.regWrite.bits.data
+      is (ControlRegIndex.FragmentShaderAddrH) {
+        fragShaderAddrReg(1) := io.controlRegWrite.bits.data
       }
-      is (ControlRegisterIndex.NumVaryings) {
-        numVaryingsReg := io.controlBus.regWrite.bits.data
+      is (ControlRegIndex.NumVaryings) {
+        numVaryingsReg := io.controlRegWrite.bits.data
       }
-      is (ControlRegisterIndex.TileOffsetX) {
-        tileOffsetReg.x := io.controlBus.regWrite.bits.data(15, 0).asSInt
+      is (ControlRegIndex.TileOffsetX) {
+        tileOffsetReg.x := io.controlRegWrite.bits.data(15, 0).asSInt
       }
-      is (ControlRegisterIndex.TileOffsetY) {
-        tileOffsetReg.y := io.controlBus.regWrite.bits.data(15, 0).asSInt
+      is (ControlRegIndex.TileOffsetY) {
+        tileOffsetReg.y := io.controlRegWrite.bits.data(15, 0).asSInt
       }
-      is (ControlRegisterIndex.Fence) {
-        fenceReg := io.controlBus.regWrite.bits.data(0)
+      is (ControlRegIndex.Fence) {
+        fenceReg := io.controlRegWrite.bits.data(0)
       }
-      is (ControlRegisterIndex.VertexVpmAddr) {
-        vertexBaseAddrReg(nextVertexIndexReg) := io.controlBus.regWrite.bits.data.asTypeOf(new VpmAddress())
+      is (ControlRegIndex.VertexVpmAddr) {
+        vertexBaseAddrReg(nextVertexIndexReg) := io.controlRegWrite.bits.data.asTypeOf(new VpmAddress())
         nextVertexIndexReg := nextVertexIndexReg + 1.U
         when (nextVertexIndexReg === (Consts.triangleVertices - 1).U) {
           nextVertexIndexReg := 0.U

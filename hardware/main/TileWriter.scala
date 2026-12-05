@@ -29,7 +29,7 @@ class TileWriter(implicit cfg: GpuConfig) extends Module {
       val depth = Float32()
       val color = Color()
     }))
-    val controlBus = Flipped(new ControlBus)
+    val controlRegWrite = Flipped(Valid(new ControlRegWrite))
     val done = Output(Bool())
   })
 
@@ -41,21 +41,21 @@ class TileWriter(implicit cfg: GpuConfig) extends Module {
   val writeStart = WireInit(false.B)
   val clearStart = WireInit(false.B)
 
-  when (io.controlBus.regWrite.valid) {
-    switch(io.controlBus.regWrite.bits.address) {
-      is (ControlRegisterIndex.TileWriteAddressL) {
-        outputAddressReg(0) := io.controlBus.regWrite.bits.data
+  when (io.controlRegWrite.valid) {
+    switch(io.controlRegWrite.bits.address) {
+      is (ControlRegIndex.TileWriteAddressL) {
+        outputAddressReg(0) := io.controlRegWrite.bits.data
       }
-      is (ControlRegisterIndex.TileWriteAddressH) {
-        outputAddressReg(1) := io.controlBus.regWrite.bits.data
+      is (ControlRegIndex.TileWriteAddressH) {
+        outputAddressReg(1) := io.controlRegWrite.bits.data
       }
-      is (ControlRegisterIndex.TileWriteStride) {
-        outputStrideReg := io.controlBus.regWrite.bits.data
+      is (ControlRegIndex.TileWriteStride) {
+        outputStrideReg := io.controlRegWrite.bits.data
       }
-      is (ControlRegisterIndex.TileWriteStart) {
+      is (ControlRegIndex.TileWriteStart) {
         writeStart := true.B
       }
-      is (ControlRegisterIndex.TileClearStart) {
+      is (ControlRegIndex.TileClearStart) {
         clearStart := true.B
       }
     }

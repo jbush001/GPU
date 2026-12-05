@@ -30,7 +30,7 @@ class VertexFetcher(implicit cfg: GpuConfig) extends Module {
     val readPort = new MemReadPort
 
     // From [[CommandProcessor]]
-    val controlBus = Flipped(new ControlBus)
+    val controlRegWrite = Flipped(Valid(new ControlRegWrite))
 
     // To [[VertexParameterMem]]
     val vertexWrite = Decoupled(new Bundle{
@@ -56,9 +56,9 @@ class VertexFetcher(implicit cfg: GpuConfig) extends Module {
 
   val attrArraysReg = RegInit(0.U.asTypeOf(Vec(cfg.maxVertexAttribs, new AttrArray)))
 
-  when(io.controlBus.regWrite.valid) {
-    val data = io.controlBus.regWrite.bits.data
-    val addr = io.controlBus.regWrite.bits.address
+  when(io.controlRegWrite.valid) {
+    val data = io.controlRegWrite.bits.data
+    val addr = io.controlRegWrite.bits.address
 
     val attrBase = 32.U
     val attrEnd = attrBase + (cfg.maxVertexAttribs * 4).U

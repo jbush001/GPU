@@ -19,7 +19,7 @@ package gpu
 import chisel3._
 import chisel3.util._
 
-object ControlRegisterIndex {
+object ControlRegIndex {
   val width = 8
 
   val ClearColor          = 0.U
@@ -43,11 +43,9 @@ object ControlRegisterIndex {
 /** This is driven by the CommandProcessor and fans out to all of the functional
   * units in the pipeline to control them.
   */
-class ControlBus extends Bundle {
-  val regWrite = Valid(new Bundle {
-    val address = UInt(ControlRegisterIndex.width.W)
-    val data = UInt(32.W)
-  })
+class ControlRegWrite extends Bundle {
+  val address = UInt(ControlRegIndex.width.W)
+  val data = UInt(32.W)
 }
 
 /** Internal interface between execution pipeline and the memory-mapped I/O
@@ -74,7 +72,7 @@ class CpMmio extends Bundle {
 class CommandProcessor(implicit cfg: GpuConfig) extends Module {
   val io = IO(new Bundle {
     val memReadPort = new MemReadPort
-    val controlBus = new ControlBus
+    val controlRegWrite = Valid(new ControlRegWrite)
     val halt = Input(Bool())
     val loadProgram = Flipped(Valid(UInt(32.W)))
     val tileWriterDone = Input(Bool())
@@ -118,18 +116,18 @@ class CommandProcessor(implicit cfg: GpuConfig) extends Module {
   pipeline.io.halt := io.halt
   pipeline.io.loadProgram := io.loadProgram
   val mmioAddr = pipeline.io.mmio.regWrite.bits.address
-  io.controlBus.regWrite.bits.address := mmioAddr(ControlRegisterIndex.width - 1, 0)
-  io.controlBus.regWrite.bits.data := pipeline.io.mmio.regWrite.bits.data
-  io.controlBus.regWrite.valid := false.B
+  io.controlRegWrite.bits.address := mmioAddr(ControlRegIndex.width - 1, 0)
+  io.controlRegWrite.bits.data := pipeline.io.mmio.regWrite.bits.data
+  io.controlRegWrite.valid := false.B
   dma.io.startTransfer.valid := false.B
   io.writeScratchpad.valid := false.B
-  io.writeScratchpad.bits.addr := (mmioAddr(1, 0))
+  io.writeScratchpad.bits.addr := mmioAddr(1, 0)
   io.writeScratchpad.bits.data := pipeline.io.mmio.regWrite.bits.data
 
   when (pipeline.io.mmio.regWrite.valid) {
     // MMIO writes
     when (mmioAddr(31, 8) === 0xffffff.U) {
-      io.controlBus.regWrite.valid := true.B
+      io.controlRegWrite.valid := true.B
     }.otherwise {
       switch (mmioAddr) {
         is(RegAddresses.DmaAddrL) {
@@ -233,11 +231,9 @@ class DecoupledDownsizer(implicit cfg: GpuConfig) extends Module {
   }
 }
 
-// Note: we've chosen an encoding where arithmetic instrutions
-// that have an immediate operand have the high bit set, and
-// the immediate and register forms of instructions have the same
-// four low bits. This basically makes immediate forms free
-// in terms of decoder hardware.
+// Note: In this encoding, arithmetic instrutions that have an immediate operand
+// have the same four low bits of the opcode, with just the bit 3 set. This
+// simplifies the inferred decoder logic.
 object CpOpcode {
   val AND    = 0.U
   val OR     = 1.U
@@ -363,7 +359,7 @@ class CpPipeline extends Module {
   }
 
   // r0 is hardwired to zero. By assigning this last, CIRCT will optimize all
-  // r0 storage and logic away.
+  // storage and logic for it away.
   registerFileReg(0) := 0.U
 
   ///////////////////////////////////////////////////////////////////

@@ -70,15 +70,15 @@ class CommandProcessorTests extends AnyFunSuite with ChiselSim with TestHelpers 
     var readBurstCount = 0
 
     while (cycles < maxCycles) {
-      if (dut.io.controlBus.regWrite.valid.peek().litToBoolean) {
-        val writeAddress = dut.io.controlBus.regWrite.bits.address.peek().litValue.toInt
+      if (dut.io.controlRegWrite.valid.peek().litToBoolean) {
+        val writeAddress = dut.io.controlRegWrite.bits.address.peek().litValue.toInt
         if (writeAddress == CompletionAddress) {
           return writes.toSeq
         }
 
         writes += ControlWrite(
           writeAddress,
-          dut.io.controlBus.regWrite.bits.data.peek().litValue
+          dut.io.controlRegWrite.bits.data.peek().litValue
         )
       }
 

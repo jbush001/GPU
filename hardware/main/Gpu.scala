@@ -61,7 +61,7 @@ class Gpu(implicit val cfg: GpuConfig) extends Module {
   commandProcessor.io.triangleSetupReady := triangleSetup.io.ready
   commandProcessor.io.fenceEvent := fragShaderConductor.io.fence
 
-  triangleSetup.io.controlBus <> commandProcessor.io.controlBus
+  triangleSetup.io.controlRegWrite <> commandProcessor.io.controlRegWrite
   vertexParameterMem.io.write0 <> io.writeVertexParam
   triangleSetup.io.paramReadAddr <> vertexParameterMem.io.readAddr1
   triangleSetup.io.readValue := vertexParameterMem.io.readValue1
@@ -93,8 +93,8 @@ class Gpu(implicit val cfg: GpuConfig) extends Module {
   tileBuffer.io.flushData <> tileWriter.io.flushData
   tileWriter.io.writePort <> memoryArbiter.io.writePorts(0)
   rasterizer.io.params <> triangleSetup.io.rasterizerParams
-  tileBuffer.io.controlBus <> commandProcessor.io.controlBus
-  tileWriter.io.controlBus <> commandProcessor.io.controlBus
+  tileBuffer.io.controlRegWrite <> commandProcessor.io.controlRegWrite
+  tileWriter.io.controlRegWrite <> commandProcessor.io.controlRegWrite
   fragShaderConductor.io.writeVaryingCoeff <> triangleSetup.io.writeVaryingCoeff
 
   fragShaderConductor.io.textureFetchRequest <> texturePatternGenerator.io.textureFetchRequest
