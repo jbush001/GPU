@@ -67,7 +67,7 @@ class TileBuffer(implicit cfg: GpuConfig) extends Module {
 
   // Configuration registers
   val startWriteback = WireInit(false.B)
-  val writebackBufferSelReg = RegInit(RenderBufferId.Color) // depth or color buffer
+  val clearEnableReg = RegInit(false.B)
   val clearColorReg = RegInit(0.U.asTypeOf(new Color))
   val clearDepthReg = RegInit(Float32.Zero)
   val enableDepthWriteReg = RegInit(true.B)
@@ -90,11 +90,11 @@ class TileBuffer(implicit cfg: GpuConfig) extends Module {
       }
       is (ControlRegIndex.TileWritebackStart) {
         startWriteback := true.B
-        writebackBufferSelReg := io.controlRegWrite.bits.data(0).asTypeOf(RenderBufferId())
+        clearEnableReg := io.controlRegWrite.bits.data(2)
       }
       is (ControlRegIndex.TileClearStart) {
         startWriteback := true.B
-        writebackBufferSelReg := RenderBufferId.Color
+        clearEnableReg := true.B
       }
     }
   }
@@ -206,20 +206,15 @@ class TileBuffer(implicit cfg: GpuConfig) extends Module {
 
     val isClearLane = (writebackBankReg === pixel.U)
 
-    val colorClearEnable = isClearLane &&
-      (writebackBufferSelReg === RenderBufferId.Color) &&
-      io.writebackData.fire
-    colorWriteMask(pixel) := Mux(writebackActiveReg, colorClearEnable, stage2.maskReg)
+    val writeClearValue = isClearLane && clearEnableReg && io.writebackData.fire
+    colorWriteMask(pixel) := Mux(writebackActiveReg, writeClearValue, stage2.maskReg)
     colorWriteVal(pixel) := Mux(writebackActiveReg, clearColorReg, blended)
 
     // Note: all buffers are cleared when we writeback the color buffer. We don't commonly
     // writeback the depth buffer, so this is an optimization. If there is a request to
     // explicitly writeback the depth buffer, that should be writebacked first.
-    val depthClearEnable = isClearLane &&
-      (writebackBufferSelReg === RenderBufferId.Color) &&
-      io.writebackData.fire
     depthWriteMask(pixel) := Mux(writebackActiveReg,
-      depthClearEnable,
+      writeClearValue,
       stage2.maskReg && enableDepthWriteReg)
     depthWriteVal(pixel) := Mux(writebackActiveReg, clearDepthReg, stage2.newDepthReg)
   }

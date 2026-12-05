@@ -114,7 +114,7 @@ control registers.
 | ffffff09 |  w  | Tile output memory address (Low)                                 |
 | ffffff0a |  w  | Tile output memory address (High)                                |
 | ffffff0b |  w  | Tile output stride: bytes between the start of two adjacent rows |
-| ffffff0c |  w  | Trigger register to begin writing tile (value ignored)           |
+| ffffff0c |  w  | Trigger register to begin writing tile<sup>4</sup>               |
 | ffffff0d |  w  | Trigger register to begin clearing tile (both depth + color)     |
 | ffffff0e |  w  | Push vertex parameter memory address to triangle setup           |
 | ffffff0f |  w  | Set fence flag on next triangle                                  |
@@ -122,20 +122,27 @@ control registers.
 
 1. Pipeline status flags:
 
-    | bit | meaning                         |
-    |-----|---------------------------------|
-    |  0  | Triangle setup ready            |
-    |  1  | Tile writeback complete         |
+    | bit | meaning                               |
+    |-----|---------------------------------------|
+    |  0  | Triangle setup ready                  |
+    |  1  | Tile writeback complete               |
 
 2. Scratchpad registers are accessible both from the host and command processor and
    are used for communication.
 3. Tile configuration flags
 
-    | bit | meaning                         |
-    |-----|---------------------------------|
-    |  0  | Enable depth write              |
-    |  1  | Enable depth check              |
-    |  2  | Enable alpha blending           |
+    | bit | meaning                               |
+    |-----|---------------------------------------|
+    |  0  | Enable depth write                    |
+    |  1  | Enable depth check                    |
+    |  2  | Enable alpha blending                 |
+
+4. Tile writeback flags
+
+    | bit | meaning                               |
+    |-----|---------------------------------------|
+    | 0-1 | Buffer select (0 = color, 1 = depth)  |
+    |  2  | Enable clear                          |
 
 The command processor can't access system memory directly, but rather uses a DMA engine.
 To initiate a DMA transfer, the firmware writes the 64-bit host memory source address

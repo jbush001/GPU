@@ -42,10 +42,10 @@
 .define NUM_VARYINGS 0xffffff06
 .define TILE_OFFSET_X 0xffffff07
 .define TILE_OFFSET_Y 0xffffff08
-.define TILE_WRITE_ADDR_L 0xffffff09
-.define TILE_WRITE_ADDR_H 0xffffff0a
-.define TILE_WRITE_STRIDE 0xffffff0b
-.define TILE_WRITE_START 0xffffff0c
+.define TILE_WRITEBACK_ADDR_L 0xffffff09
+.define TILE_WRITEBACK_ADDR_H 0xffffff0a
+.define TILE_WRITEBACK_STRIDE 0xffffff0b
+.define TILE_WRITEBACK_START 0xffffff0c
 .define TILE_CLEAR_START 0xffffff0d
 .define VERTEX_VPM_ADDR 0xffffff0e
 .define FENCE 0xffffff0f
@@ -114,17 +114,18 @@ no_op:              jalr    r0, r7
 ; ------------------------------------------------------------------------------
 ; Write the color tile buffer to memory and wait for it to complete.
 ; ------------------------------------------------------------------------------
-tile_writeback:         subi    r6, r6, 1
+tile_writeback:     subi    r6, r6, 1
                     sw      r7, (r6)                 ; Push return address on stack
 
                     jal     r7, get_next_word
-                    sw      r1, TILE_WRITE_ADDR_L
+                    sw      r1, TILE_WRITEBACK_ADDR_L
                     jal     r7, get_next_word
-                    sw      r1, TILE_WRITE_ADDR_H
+                    sw      r1, TILE_WRITEBACK_ADDR_H
                     jal     r7, get_next_word
-                    sw      r1, TILE_WRITE_STRIDE
-                    sw      r0, TILE_WRITE_START     ; Select color buffer
-wait_writeback:         lw      r2, PIPELINE_FLAGS       ; Pipeline flags
+                    sw      r1, TILE_WRITEBACK_STRIDE
+                    loadi   r2, 4                    ; Select color buffer and clear
+                    sw      r2, TILE_WRITEBACK_START
+wait_writeback:     lw      r2, PIPELINE_FLAGS       ; Pipeline flags
                     andi    r2, r2, PF_TILE_WR_DONE  ; Bit 1 is tile writer done
                     bz      r2, wait_writeback
                     lw      r7, (r6)                 ; Pop return address from stack

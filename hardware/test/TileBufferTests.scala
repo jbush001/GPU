@@ -153,7 +153,7 @@ class TileBufferTests extends AnyFunSuite with ChiselSim with TestHelpers {
   }
 
   /** Read all data out of the tile buffer into a native Scala sequence. */
-  def writeback(dut: TileBuffer, select: RenderBufferId.Type): Either[Seq[Int], Seq[Float]] = {
+  def writeback(dut: TileBuffer, select: Int): Either[Seq[Int], Seq[Float]] = {
     writeControl(dut, ControlRegIndex.TileWritebackStart, select.asUInt)
     dut.io.writebackData.ready.poke(false)
     dut.io.writebackData.valid.expect(0)
@@ -169,7 +169,7 @@ class TileBufferTests extends AnyFunSuite with ChiselSim with TestHelpers {
       dut.clock.step()
       if (dut.io.writebackData.valid.peek().litValue.toLong != 0 &&
         dut.io.writebackData.ready.peek().litValue.toLong != 0) {
-        if (select == RenderBufferId.Depth) {
+        if ((select & 3) == RenderBufferId.Depth.litValue) {
           depthResults += dut.io.writebackData.bits.depth.peek()
           totalRead += 1
         } else {
@@ -190,7 +190,7 @@ class TileBufferTests extends AnyFunSuite with ChiselSim with TestHelpers {
       dut.io.writebackData.valid.expect(0)
     }
 
-    if (select == RenderBufferId.Depth) {
+    if ((select & 3) == RenderBufferId.Depth.litValue.toInt) {
       Right(depthResults.toSeq)
     } else {
       Left(colorResults.toSeq)
@@ -199,7 +199,7 @@ class TileBufferTests extends AnyFunSuite with ChiselSim with TestHelpers {
 
   // For test setup, manually force framebuffer to a known state
   def clearBuffers(dut: TileBuffer) = {
-    this.writeback(dut, RenderBufferId.Color)
+    this.writeback(dut, RenderBufferId.Color.litValue.toInt | 4)
     // XXX should test the clear register
   }
 
@@ -228,7 +228,7 @@ class TileBufferTests extends AnyFunSuite with ChiselSim with TestHelpers {
       // Writeback pipeline
       dut.clock.step(4)
 
-      this.writeback(dut, RenderBufferId.Color) match {
+      this.writeback(dut, RenderBufferId.Color.litValue.toInt) match {
         case Left(color) =>
           assert(color(0) == 0xffff0080) // Alpha was zero, no change
           assert(color(1) == 0xff80ffff) // Midway
@@ -263,7 +263,7 @@ class TileBufferTests extends AnyFunSuite with ChiselSim with TestHelpers {
       // Writeback pipeline
       dut.clock.step(4)
 
-      this.writeback(dut, RenderBufferId.Depth) match {
+      this.writeback(dut, RenderBufferId.Depth.litValue.toInt) match {
         case Right(depth) =>
           assert(depth(0) == 0.5f)
           assert(depth(1) == 0.5f)
@@ -273,7 +273,7 @@ class TileBufferTests extends AnyFunSuite with ChiselSim with TestHelpers {
       }
 
       // The last pixel written should have won.
-      this.writeback(dut, RenderBufferId.Color) match {
+      this.writeback(dut, RenderBufferId.Color.litValue.toInt) match {
         case Left(color) =>
           assert(color(0) == 0xff0080ff)
           assert(color(1) == 0xffffffff)
@@ -300,7 +300,7 @@ class TileBufferTests extends AnyFunSuite with ChiselSim with TestHelpers {
       dut.clock.step(4)
 
       // Depth is not written
-      this.writeback(dut, RenderBufferId.Depth) match {
+      this.writeback(dut, RenderBufferId.Depth.litValue.toInt) match {
         case Right(depth) =>
           assert(depth(0) == 0.0f)
           assert(depth(1) == 0.0f)
@@ -310,7 +310,7 @@ class TileBufferTests extends AnyFunSuite with ChiselSim with TestHelpers {
       }
 
       // Color is written
-      this.writeback(dut, RenderBufferId.Color) match {
+      this.writeback(dut, RenderBufferId.Color.litValue.toInt) match {
         case Left(color) =>
           assert(color(0) == 0xffff0055)
           assert(color(1) == 0xffff005e)
@@ -336,7 +336,7 @@ class TileBufferTests extends AnyFunSuite with ChiselSim with TestHelpers {
       dut.clock.step(4)
 
       // All pixels shoudl be written full intensity
-      this.writeback(dut, RenderBufferId.Color) match {
+      this.writeback(dut, RenderBufferId.Color.litValue.toInt) match {
         case Left(color) =>
           assert(color(0) == 0xffff0055)
           assert(color(1) == 0xffff005e)
@@ -388,11 +388,11 @@ class TileBufferTests extends AnyFunSuite with ChiselSim with TestHelpers {
       // Writeback pipeline
       dut.clock.step(4)
 
-      this.writeback(dut, RenderBufferId.Depth) match {
+      this.writeback(dut, RenderBufferId.Depth.litValue.toInt) match {
         case Right(depth) => reference.checkDepth(depth)
         case Left(_) => fail("Unexpected color data")
       }
-      this.writeback(dut, RenderBufferId.Color) match {
+      this.writeback(dut, RenderBufferId.Color.litValue.toInt) match {
         case Left(color) => reference.checkColor(color)
         case Right(_) => fail("Unexpected depth data")
       }
