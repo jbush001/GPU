@@ -264,7 +264,6 @@ object CpOpcode {
   val LW     = 26.U
   val SW     = 27.U
   val MOVEHI = 28.U
-  val JAL    = 30.U
   val JALR   = 31.U
 }
 
@@ -314,7 +313,7 @@ class CpPipeline extends Module {
       CpOpcode.MOVEHI).contains(opcode)
 
     def isLoad: Bool = opcode === CpOpcode.LW
-    def isCall: Bool = VecInit(CpOpcode.JAL, CpOpcode.JALR).contains(opcode)
+    def isCall: Bool = opcode === CpOpcode.JALR
   }
 
   val intMem = SyncReadMem(memorySize, UInt(dataWidth.W), SyncReadMem.Undefined)
@@ -429,9 +428,6 @@ class CpPipeline extends Module {
         }
       }
       is (CpOpcode.MOVEHI) { exAluResult := idInstructionReg.imm.asUInt ## exAluOp0(13, 0) }
-      is (CpOpcode.JAL) {
-        branchTaken := true.B
-      }
       is (CpOpcode.JALR) {
         branchTaken := true.B
         branchPc := exMemoryAddress(intAddressWidth - 1, 0)
@@ -461,7 +457,8 @@ class CpPipeline extends Module {
   writebackIndex := exInstructionReg.rd
   val wbMemLoadResult = Mux(exWritebackMmioReg, io.mmio.regReadData, exMemoryResult)
 
-  writebackValid := exValidReg && (
+  // Note: check explicitly against r0 to ensure it isn't forwarded.
+  writebackValid := exValidReg && exInstructionReg.rd =/= 0.U && (
     exInstructionReg.hasAluResult || exInstructionReg.isLoad || exInstructionReg.isCall
   )
 

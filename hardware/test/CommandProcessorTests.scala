@@ -208,7 +208,7 @@ class CommandProcessorTests extends AnyFunSuite with ChiselSim with TestHelpers 
           |           add r1, r1, r2    ; Add two results together
           |           lw r7, (r6)       ; restore return address
           |           addi r6, r6, 3    ; Deallocate stack frame
-          |return:    jalr r7, r7
+          |return:    jalr r0, r7
           |stack:     .fill 63, 0
           |stack_top: .word 0
           |""".stripMargin
@@ -368,6 +368,22 @@ class CommandProcessorTests extends AnyFunSuite with ChiselSim with TestHelpers 
       dut.io.tileWriterDone.poke(false)
       dut.io.triangleSetupReady.poke(true)
       assert(runProgram(dut) == Seq(ControlWrite(0, 1)))
+    }
+  }
+
+  test("r0") {
+    simulate(new CommandProcessor) { dut =>
+      // Ensure r0 is 0 and is never forwarded.
+      loadProgram(dut, assembleProgram(
+        """
+          |           sw r0, -256(r0)   ; Write default r0 to output
+          |           addi r0, r0, 1
+          |           sw r0, -256(r0)   ; Ensure the add result isn't fowarded
+          |           sw r0, -1(r0)     ; Halt
+          |""".stripMargin
+      ))
+
+      assert(runProgram(dut) == Seq(ControlWrite(0, 0), ControlWrite(0, 0)))
     }
   }
 

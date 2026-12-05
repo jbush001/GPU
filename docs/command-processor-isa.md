@@ -51,7 +51,6 @@ Undefined opcodes currently do not raise a fault.
 | 26  | LW rd, imm(rs0)     | Load Word <sup>2</sup> `rd = mem[rs0 + imm]`           |
 | 27  | SW rs1, imm(rs0)    | Store Word `mem[rs0 + imm] = rs1`                      |
 | 28  | MOVEHI rd, rs1, imm | Move High Immediate `rd = (imm << 14) + (rs1 & 0x3fff)`|
-| 30  | JAL rd, imm         | Jump and Link: `rd = PC + 1; PC = imm`                 |
 | 31  | JALR rd, rs0, imm   | Jump and Link Register: `rd = PC + 1; PC = rs0 + imm`  |
 
 1. All shifts use only the low 5 bits of the shift amount and ignore higher bits.
@@ -75,6 +74,7 @@ actually encoded as other instruction types.
 | bz rs, target              | beq rs, r0, target                                   |
 | bnz rs, target             | bne rs, r0, target                                   |
 | loadi rd, <32-bit const>   | ori rd, r0, c & 0x3fff / movehi rd, rd, c >> 14      |
+| jal rd, target             | jalr rd, r0, target                                  |
 
 ## Memory-Mapped Control Registers
 

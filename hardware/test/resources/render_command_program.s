@@ -107,12 +107,12 @@ get_next_word:      lw      r1, DMA_STATUS           ; DMA status
                     nop
                     bz      r1, get_next_word        ; wait until available
                     lw      r1, DMA_DATA
-                    jalr    r7, r7
+                    jalr    r0, r7
 
 ; ------------------------------------------------------------------------------
 ; No-op command, does nothing but pads out packets to DMA boundary.
 ; ------------------------------------------------------------------------------
-no_op:              jalr    r7, r7
+no_op:              jalr    r0, r7
 
 ; ------------------------------------------------------------------------------
 ; Write the color tile buffer to memory and wait for it to complete.
@@ -149,14 +149,14 @@ load_shader_state:
                     sw      r1, NUM_VARYINGS
                     lw      r7, (r6)                 ; Pop return address from stack
                     addi    r6, r6, 1
-                    jalr    r7, r7
+                    jalr    r0, r7
 
 halt:               loadi   r1, 1
                     sw      r1, halted               ; Set halted flag
                     lw      r2, SCRATCHPAD_1         ; End of ring
                     nop
                     sw      r2, SCRATCHPAD_0         ; Beginning of ring
-                    jalr    r7, r7
+                    jalr    r0, r7
 
 set_tile_offset:    subi    r6, r6, 1
                     sw      r7, (r6)                 ; Push return address on stack
@@ -169,7 +169,7 @@ set_tile_offset:    subi    r6, r6, 1
                     lw      r7, (r6)                 ; Pop return address from stack
 
                     addi    r6, r6, 1
-                    jalr    r7, r7
+                    jalr    r0, r7
 
 ; ------------------------------------------------------------------------------
 ; Clear depth and color buffers before first render
@@ -210,7 +210,7 @@ wait_fence:         lw      r1, FENCE_COUNTER        ; Read current fence count
 
                     lw      r7, (r6)                 ; Pop return address from stack
                     addi    r6, r6, 1
-                    jalr    r7, r7
+                    jalr    r0, r7
 
 ; ------------------------------------------------------------------------------
 ; Data

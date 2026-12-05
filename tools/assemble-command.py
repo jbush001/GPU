@@ -35,8 +35,7 @@ FMT_LOAD = 2 # <mnenomic> r0, offset(r1)
 FMT_STORE = 3 # <mnenomic> r0, offset(r1)
 FMT_RI = 4  # <mnenomic> r0, num
 FMT_COND_BRANCH = 5  # <mnenomic> r0, r1, label
-FMT_JAL = 7  # <mnenomic> r0, label
-FMT_JALR = 8  # <mnenomic> r0, r1
+FMT_JALR = 6  # <mnenomic> r0, r1
 
 # Each entry is a tuple of (opcode, format)
 INSTRS = {
@@ -61,7 +60,6 @@ INSTRS = {
     'lw': (26, FMT_LOAD),
     'sw': (27, FMT_STORE),
     'movehi': (28, FMT_RRI),
-    'jal': (30, FMT_JAL),
     'jalr': (31, FMT_JALR)
 }
 
@@ -269,6 +267,12 @@ class Assembler:
             target = next_token()
             self.add_fixup('imm', target, lineno)
             self.emit_inst(lineno, INSTRS['beq'][0], 0, 0, 0)
+        elif lookahead == 'jal':
+            rd = parse_reg_operand(lineno, next_token())
+            match(',')
+            target = next_token()
+            self.add_fixup('imm', target, lineno)
+            self.emit_inst(lineno, INSTRS['jalr'][0], rd, 0, 0)
         else:
             if lookahead in INSTRS:
                 opcode, format = INSTRS[lookahead]
@@ -342,12 +346,6 @@ class Assembler:
                 target = next_token()
                 self.add_fixup('imm', target, lineno)
                 self.emit_inst(lineno, opcode, 0, rs1, rs2)
-            elif format == FMT_JAL:
-                rd = parse_reg_operand(lineno, next_token())
-                match(',')
-                target = next_token()
-                self.add_fixup('imm', target, lineno)
-                self.emit_inst(lineno, opcode, rd, 0, 0)
             elif format == FMT_JALR:
                 rd = parse_reg_operand(lineno, next_token())
                 match(',')
