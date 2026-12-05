@@ -139,3 +139,36 @@ for data availability before each read.
 
 It is illegal for the processor to start another DMA transfer until it has
 fully read all words that were requested.
+
+## Design Notes
+
+Because the Command Processor orchestrates coarse-grained work, such as tile
+setup, shader state updates, and primitive submissions, its throughput
+requirements are modest compared to downstream execution units, easily allowing
+hundreds of cycles per command packet without becoming a bottleneck. Using a
+programmable processor instead of hard coded state machine logic provides more
+flexibility and simplifies hardware verification.
+
+The Command Processor's workload is relatively simple, so the primary design goal
+is keeping the core lightweight and area-efficient. The initial implementation was
+based on the RISC-V instruction set, but it was overkill and maintaining compatibility
+left significant area optimizations on the table. Once I started modifying it,
+standard toolchain compatibility was lost anyway, removing the any benefits of
+sticking with RISC-V.
+
+One of the biggest consumers of area was the register file and its associated muxes.
+Reducing from 32 registers to 8 cut this significantly. This in turn reduced the
+register fields to 3 bits, saving 6 bits total for 3 operands, and allowing the
+immediate field to expand to 18 bits. Because the processor runs entirely out of a
+kilobytes of local SRAM and accesses system memory via programmed DMA, an 18-bit
+immediate is wide enough to address the entire local memory space directly. This
+eliminated the need for PC-relative branches or register-offset address generation
+for static data. As a result, every instruction fits cleanly into a single, fixed
+format substantially simplifying the decoder.
+
+Given the tiny 8-register file, dedicating a slot to a hardwired zero register (r0)
+initially felt wasteful. However, after experimenting without one, adding r0 back turned
+out to be a clear net win: it allowed eliminating several redundant instructions (like
+dedicated moves and zero-comparison branches) while actually reducing overall register
+pressure, since common idioms no longer needed to tie up a general-purpose register
+just to hold zero.
