@@ -70,8 +70,6 @@ class CpMmio extends Bundle {
   * This contains a small RISC pipeline running firmware that is dynamically
   * loaded from the host. Command packets are variable length, starting with a
   * single byte opcode. These are documented in [[docs/command-format.md]]
-  *
-  * @note Loads must insert one cycle delay slot before the value can be used.
   */
 class CommandProcessor(implicit cfg: GpuConfig) extends Module {
   val io = IO(new Bundle {
@@ -251,8 +249,6 @@ object CpOpcode {
   val SRL    = 7.U
   val BEQ    = 8.U
   val BNE    = 9.U
-  val BZ     = 10.U
-  val BNZ    = 11.U
   val ANDI   = 16.U
   val ORI    = 17.U
   val XORI   = 18.U
