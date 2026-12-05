@@ -127,7 +127,7 @@ class TileBufferTests extends AnyFunSuite with ChiselSim with TestHelpers {
     val flags = (if (depthWrite) 1 else 0) |
       (if (depthCheck) 2 else 0) |
       (if (blend) 4 else 0)
-    writeControl(dut, ControlRegIndex.TileWriteFlags, flags.U)
+    writeControl(dut, ControlRegIndex.TileWritebackFlags, flags.U)
   }
 
   // Push a quad through the DUT pipeline.
@@ -153,10 +153,10 @@ class TileBufferTests extends AnyFunSuite with ChiselSim with TestHelpers {
   }
 
   /** Read all data out of the tile buffer into a native Scala sequence. */
-  def flush(dut: TileBuffer, select: RenderBufferId.Type): Either[Seq[Int], Seq[Float]] = {
-    writeControl(dut, ControlRegIndex.TileWriteStart, select.asUInt)
-    dut.io.flushData.ready.poke(false)
-    dut.io.flushData.valid.expect(0)
+  def writeback(dut: TileBuffer, select: RenderBufferId.Type): Either[Seq[Int], Seq[Float]] = {
+    writeControl(dut, ControlRegIndex.TileWritebackStart, select.asUInt)
+    dut.io.writebackData.ready.poke(false)
+    dut.io.writebackData.valid.expect(0)
 
     val rng = new Random(42)
     val colorResults = ArrayBuffer[Int]()
@@ -165,15 +165,15 @@ class TileBufferTests extends AnyFunSuite with ChiselSim with TestHelpers {
 
     while (totalRead < cfg.totalTilePixels) {
       // Add random delays
-      dut.io.flushData.ready.poke(rng.nextBoolean())
+      dut.io.writebackData.ready.poke(rng.nextBoolean())
       dut.clock.step()
-      if (dut.io.flushData.valid.peek().litValue.toLong != 0 &&
-        dut.io.flushData.ready.peek().litValue.toLong != 0) {
+      if (dut.io.writebackData.valid.peek().litValue.toLong != 0 &&
+        dut.io.writebackData.ready.peek().litValue.toLong != 0) {
         if (select == RenderBufferId.Depth) {
-          depthResults += dut.io.flushData.bits.depth.peek()
+          depthResults += dut.io.writebackData.bits.depth.peek()
           totalRead += 1
         } else {
-          val channels = dut.io.flushData.bits.color.channels
+          val channels = dut.io.writebackData.bits.color.channels
           val color = convertChannel(channels(0).peek().litValue.toInt) << 16 |
                       convertChannel(channels(1).peek().litValue.toInt) << 8 |
                       convertChannel(channels(2).peek().litValue.toInt) |
@@ -187,7 +187,7 @@ class TileBufferTests extends AnyFunSuite with ChiselSim with TestHelpers {
 
     for (_ <- 0 until 5) {
       dut.clock.step()
-      dut.io.flushData.valid.expect(0)
+      dut.io.writebackData.valid.expect(0)
     }
 
     if (select == RenderBufferId.Depth) {
@@ -199,7 +199,7 @@ class TileBufferTests extends AnyFunSuite with ChiselSim with TestHelpers {
 
   // For test setup, manually force framebuffer to a known state
   def clearBuffers(dut: TileBuffer) = {
-    this.flush(dut, RenderBufferId.Color)
+    this.writeback(dut, RenderBufferId.Color)
     // XXX should test the clear register
   }
 
@@ -216,7 +216,7 @@ class TileBufferTests extends AnyFunSuite with ChiselSim with TestHelpers {
         ColorRef(0x3ff, 0, 0x1ff, 0x3ff), ColorRef(0x3ff, 0, 0x1ff, 0x3ff)),
         Seq(0.5f, 0.5f, 0.5f, 0.5f))
 
-      // Flush pipeline
+      // Writeback pipeline
       dut.clock.step(4)
 
       // Blend
@@ -225,10 +225,10 @@ class TileBufferTests extends AnyFunSuite with ChiselSim with TestHelpers {
         ColorRef(0x2ac, 0x334, 0x39c, 0x3ff), ColorRef(0x1ff, 0x1ff, 0x1ff, 0x1ff)),
         Seq(0.75f, 0.75f, 0.75f, 0.75f))
 
-      // Flush pipeline
+      // Writeback pipeline
       dut.clock.step(4)
 
-      this.flush(dut, RenderBufferId.Color) match {
+      this.writeback(dut, RenderBufferId.Color) match {
         case Left(color) =>
           assert(color(0) == 0xffff0080) // Alpha was zero, no change
           assert(color(1) == 0xff80ffff) // Midway
@@ -251,7 +251,7 @@ class TileBufferTests extends AnyFunSuite with ChiselSim with TestHelpers {
         ColorRef(0x2ac, 0x334, 0x39c, 0x3ff), ColorRef(0, 0x1ff, 0x3ff, 0x3ff)),
         Seq(0.75f, 0.75f, 0.75f, 0.75f))
 
-      // Flush pixels
+      // Writeback pixels
       dut.clock.step(4)
 
       // Depth is greater. If checking was enabled, this will not write, but it's
@@ -260,10 +260,10 @@ class TileBufferTests extends AnyFunSuite with ChiselSim with TestHelpers {
         Seq(ColorRef(0, 0, 0, 0), ColorRef(0x3ff, 0x3ff, 0x3ff, 0x3ff), ColorRef(0x156, 0x19a, 0x1ce, 0x3ff), ColorRef(0x1ff, 0x1ff, 0x1ff, 0x1ff)),
         Seq(0.5f, 0.5f, 0.5f, 0.5f))
 
-      // Flush pipeline
+      // Writeback pipeline
       dut.clock.step(4)
 
-      this.flush(dut, RenderBufferId.Depth) match {
+      this.writeback(dut, RenderBufferId.Depth) match {
         case Right(depth) =>
           assert(depth(0) == 0.5f)
           assert(depth(1) == 0.5f)
@@ -273,7 +273,7 @@ class TileBufferTests extends AnyFunSuite with ChiselSim with TestHelpers {
       }
 
       // The last pixel written should have won.
-      this.flush(dut, RenderBufferId.Color) match {
+      this.writeback(dut, RenderBufferId.Color) match {
         case Left(color) =>
           assert(color(0) == 0xff0080ff)
           assert(color(1) == 0xffffffff)
@@ -296,11 +296,11 @@ class TileBufferTests extends AnyFunSuite with ChiselSim with TestHelpers {
         Seq(ColorRef(0x3ff, 0, 0x154, 0x3ff), ColorRef(0x3ff, 0, 0x176, 0x3ff), ColorRef(0x3ff, 0, 0x198, 0x3ff), ColorRef(0x3ff, 0, 0x1ba, 0x3ff)),
         Seq(0.5f, 0.5f, 0.5f, 0.5f))
 
-      // Flush pipeline
+      // Writeback pipeline
       dut.clock.step(4)
 
       // Depth is not written
-      this.flush(dut, RenderBufferId.Depth) match {
+      this.writeback(dut, RenderBufferId.Depth) match {
         case Right(depth) =>
           assert(depth(0) == 0.0f)
           assert(depth(1) == 0.0f)
@@ -310,7 +310,7 @@ class TileBufferTests extends AnyFunSuite with ChiselSim with TestHelpers {
       }
 
       // Color is written
-      this.flush(dut, RenderBufferId.Color) match {
+      this.writeback(dut, RenderBufferId.Color) match {
         case Left(color) =>
           assert(color(0) == 0xffff0055)
           assert(color(1) == 0xffff005e)
@@ -332,11 +332,11 @@ class TileBufferTests extends AnyFunSuite with ChiselSim with TestHelpers {
         Seq(ColorRef(0x3ff, 0, 0x154, 0x3ff), ColorRef(0x3ff, 0, 0x176, 0x3ff), ColorRef(0x3ff, 0, 0x198, 0x3ff), ColorRef(0x3ff, 0, 0x1ba, 0x3ff)),
         Seq(0.5f, 0.5f, 0.5f, 0.5f))
 
-      // Flush pipeline
+      // Writeback pipeline
       dut.clock.step(4)
 
       // All pixels shoudl be written full intensity
-      this.flush(dut, RenderBufferId.Color) match {
+      this.writeback(dut, RenderBufferId.Color) match {
         case Left(color) =>
           assert(color(0) == 0xffff0055)
           assert(color(1) == 0xffff005e)
@@ -385,14 +385,14 @@ class TileBufferTests extends AnyFunSuite with ChiselSim with TestHelpers {
         reference.writeQuad(quadX, quadY, mask, colors, depths)
       }
 
-      // Flush pipeline
+      // Writeback pipeline
       dut.clock.step(4)
 
-      this.flush(dut, RenderBufferId.Depth) match {
+      this.writeback(dut, RenderBufferId.Depth) match {
         case Right(depth) => reference.checkDepth(depth)
         case Left(_) => fail("Unexpected color data")
       }
-      this.flush(dut, RenderBufferId.Color) match {
+      this.writeback(dut, RenderBufferId.Color) match {
         case Left(color) => reference.checkColor(color)
         case Right(_) => fail("Unexpected depth data")
       }

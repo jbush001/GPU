@@ -125,7 +125,7 @@ control registers.
     | bit | meaning                         |
     |-----|---------------------------------|
     |  0  | Triangle setup ready            |
-    |  1  | Tile flush complete             |
+    |  1  | Tile writeback complete         |
 
 2. Scratchpad registers are accessible both from the host and command processor and
    are used for communication.

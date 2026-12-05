@@ -22,22 +22,22 @@ import chisel3.util._
 object ControlRegIndex {
   val width = 8
 
-  val ClearColor          = 0.U
-  val ClearDepth          = 1.U
-  val TileWriteFlags      = 2.U
-  val FragmentShaderAddrL = 4.U
-  val FragmentShaderAddrH = 5.U
-  val NumVaryings         = 6.U
-  val TileOffsetX         = 7.U
-  val TileOffsetY         = 8.U
-  val TileWriteAddressL   = 9.U
-  val TileWriteAddressH   = 10.U
-  val TileWriteStride     = 11.U // bytes between the start of two adjacent rows
-  val TileWriteStart      = 12.U
-  val TileClearStart      = 13.U
-  val VertexVpmAddr       = 14.U
-  val Fence               = 15.U
-  val AttrBase            = 32.U // Each entry is 16 bytes, up to 16 entries (32-96)
+  val ClearColor            = 0.U
+  val ClearDepth            = 1.U
+  val TileWritebackFlags    = 2.U
+  val FragmentShaderAddrL   = 4.U
+  val FragmentShaderAddrH   = 5.U
+  val NumVaryings           = 6.U
+  val TileOffsetX           = 7.U
+  val TileOffsetY           = 8.U
+  val TileWritebackAddressL = 9.U
+  val TileWritebackAddressH = 10.U
+  val TileWritebackStride   = 11.U // bytes between the start of two adjacent rows
+  val TileWritebackStart    = 12.U
+  val TileClearStart        = 13.U
+  val VertexVpmAddr         = 14.U
+  val Fence                 = 15.U
+  val AttrBase              = 32.U // Each entry is 16 bytes, up to 16 entries (32-96)
 }
 
 /** This is driven by the CommandProcessor and fans out to all of the functional

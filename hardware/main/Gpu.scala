@@ -90,7 +90,7 @@ class Gpu(implicit val cfg: GpuConfig) extends Module {
   memoryArbiter.io.axiBus <> io.axiManager
   shaderCore.io.invalidateICache := false.B
 
-  tileBuffer.io.flushData <> tileWriter.io.flushData
+  tileBuffer.io.writebackData <> tileWriter.io.writebackData
   tileWriter.io.writePort <> memoryArbiter.io.writePorts(0)
   rasterizer.io.params <> triangleSetup.io.rasterizerParams
   tileBuffer.io.controlRegWrite <> commandProcessor.io.controlRegWrite

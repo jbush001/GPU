@@ -34,23 +34,23 @@ class TileWriterTests extends AnyFunSuite with ChiselSim with TestHelpers {
   def pokeColor(dut: TileWriter, argb: Int): Unit = {
     def expand(channel: Int): Int = (channel << 2) | (channel >> 6)
 
-    dut.io.flushData.bits.color.red.poke(expand((argb >> 16) & 0xff))
-    dut.io.flushData.bits.color.green.poke(expand((argb >> 8) & 0xff))
-    dut.io.flushData.bits.color.blue.poke(expand(argb & 0xff))
-    dut.io.flushData.bits.color.alpha.poke(expand((argb >>> 24) & 0xff))
-    dut.io.flushData.bits.depth.poke(0.0f)
+    dut.io.writebackData.bits.color.red.poke(expand((argb >> 16) & 0xff))
+    dut.io.writebackData.bits.color.green.poke(expand((argb >> 8) & 0xff))
+    dut.io.writebackData.bits.color.blue.poke(expand(argb & 0xff))
+    dut.io.writebackData.bits.color.alpha.poke(expand((argb >>> 24) & 0xff))
+    dut.io.writebackData.bits.depth.poke(0.0f)
   }
 
-  test("flush") {
+  test("writeback") {
     simulate(new TileWriter) { dut =>
       dut.io.controlRegWrite.valid.poke(false.B)
-      dut.io.flushData.valid.poke(false.B)
+      dut.io.writebackData.valid.poke(false.B)
       dut.io.writePort.data.ready.poke(true.B)
 
-      writeControl(dut, ControlRegIndex.TileWriteAddressL, 0x100)
-      writeControl(dut, ControlRegIndex.TileWriteAddressH, 0x2)
-      writeControl(dut, ControlRegIndex.TileWriteStride, 24)
-      writeControl(dut, ControlRegIndex.TileWriteStart, RenderBufferId.Color.litValue.toLong)
+      writeControl(dut, ControlRegIndex.TileWritebackAddressL, 0x100)
+      writeControl(dut, ControlRegIndex.TileWritebackAddressH, 0x2)
+      writeControl(dut, ControlRegIndex.TileWritebackStride, 24)
+      writeControl(dut, ControlRegIndex.TileWritebackStart, RenderBufferId.Color.litValue.toLong)
 
       for (row <- 0 until cfg.tileSizePixels) {
         dut.io.writePort.burst.valid.expect(true.B)
@@ -62,14 +62,14 @@ class TileWriterTests extends AnyFunSuite with ChiselSim with TestHelpers {
           val lowPixel = 0xff000000 | (row * 4 + word * 2)
           val highPixel = 0xff000000 | (row * 4 + word * 2 + 1)
           pokeColor(dut, lowPixel)
-          dut.io.flushData.valid.poke(true.B)
-          while (!dut.io.flushData.ready.peek().litToBoolean) {
+          dut.io.writebackData.valid.poke(true.B)
+          while (!dut.io.writebackData.ready.peek().litToBoolean) {
             dut.clock.step()
           }
           dut.clock.step()
 
           pokeColor(dut, highPixel)
-          while (!dut.io.flushData.ready.peek().litToBoolean) {
+          while (!dut.io.writebackData.ready.peek().litToBoolean) {
             dut.clock.step()
           }
 
@@ -82,7 +82,7 @@ class TileWriterTests extends AnyFunSuite with ChiselSim with TestHelpers {
       }
 
       dut.io.writePort.burst.valid.expect(false.B)
-      dut.io.flushData.ready.expect(false.B)
+      dut.io.writebackData.ready.expect(false.B)
       dut.io.done.expect(true.B)
     }
   }
@@ -90,15 +90,15 @@ class TileWriterTests extends AnyFunSuite with ChiselSim with TestHelpers {
   test("clear") {
     simulate(new TileWriter) { dut =>
       dut.io.controlRegWrite.valid.poke(false.B)
-      dut.io.flushData.valid.poke(false.B)
+      dut.io.writebackData.valid.poke(false.B)
       dut.io.writePort.data.ready.poke(true.B)
 
       writeControl(dut, ControlRegIndex.TileClearStart, RenderBufferId.Depth.litValue.toLong)
       dut.io.writePort.burst.valid.expect(false.B)
-      dut.io.flushData.valid.poke(true.B)
+      dut.io.writebackData.valid.poke(true.B)
       pokeColor(dut, 0)
       for (_ <- 0 until cfg.totalTilePixels) {
-        while (!dut.io.flushData.ready.peek().litToBoolean) {
+        while (!dut.io.writebackData.ready.peek().litToBoolean) {
           dut.clock.step()
         }
 
@@ -106,7 +106,7 @@ class TileWriterTests extends AnyFunSuite with ChiselSim with TestHelpers {
         dut.io.writePort.data.valid.expect(false.B)
       }
 
-      dut.io.flushData.ready.expect(false.B)
+      dut.io.writebackData.ready.expect(false.B)
       dut.io.done.expect(true.B)
     }
   }

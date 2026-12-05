@@ -26,7 +26,7 @@ import chisel3.util._
   * This and associated hardware blocks are optimized for area and latency,
   * at the cost of strict compliance. Specifically:
   * - Input denormals are treated as zero, however, operations do not
-  *   guarantee flush to zero on output.
+  *   guarantee writeback to zero on output.
   * - Most arithmetic operations round towards zero (truncation)
   * - NaN payloads are not necessarily propagated. The bit patterns of the
   *   significand field for an result NaN are undefined except that the field

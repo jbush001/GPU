@@ -15,7 +15,7 @@ busy waits while they are equal.
  | opcode| Type               | Description                                     |
  |-------|--------------------|-------------------------------------------------|
  |   0   | NO_OP              | Does nothing, used to pad commands              |
- |   1   | FLUSH_TILE         | Write current color buffer to system memory     |
+ |   1   | TILE_WRITEBACK     | Write current color buffer to system memory     |
  |   2   | LOAD_SHADER_STATE  | Set up fragment shader                          |
  |   3   | HALT               | Ends current command program                    |
  |   4   | SET_TILE_OFFSET    | Before drawing command, sets up x and y offsets |
@@ -30,7 +30,7 @@ busy waits while they are equal.
 |  1   | Fragment shader address high      |
 |  2   | Number of varyings                |
 
-**FLUSH_TILE**
+**TILE_WRITEBACK**
 
 | word | value                             |
 |------|-----------------------------------|

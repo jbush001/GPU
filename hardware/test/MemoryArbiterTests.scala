@@ -281,7 +281,7 @@ class MemoryArbiterTests extends AnyFunSuite with ChiselSim {
         dut.clock.step()
       }
 
-      // Flush all pending writes so memory is consistent
+      // Writeback all pending writes so memory is consistent
       finishSimulation = true
       for (_ <- 0 until 1000) {
         writers.foreach(w => w())

@@ -88,7 +88,7 @@ cmd_loop:           lw      r5, halted               ; Read halted flag
 next_packet:        b       cmd_loop
 
 command_table:      .word   no_op
-                    .word   flush_tile
+                    .word   tile_writeback
                     .word   load_shader_state
                     .word   halt
                     .word   set_tile_offset
@@ -114,7 +114,7 @@ no_op:              jalr    r0, r7
 ; ------------------------------------------------------------------------------
 ; Write the color tile buffer to memory and wait for it to complete.
 ; ------------------------------------------------------------------------------
-flush_tile:         subi    r6, r6, 1
+tile_writeback:         subi    r6, r6, 1
                     sw      r7, (r6)                 ; Push return address on stack
 
                     jal     r7, get_next_word
@@ -124,9 +124,9 @@ flush_tile:         subi    r6, r6, 1
                     jal     r7, get_next_word
                     sw      r1, TILE_WRITE_STRIDE
                     sw      r0, TILE_WRITE_START     ; Select color buffer
-wait_flush:         lw      r2, PIPELINE_FLAGS       ; Pipeline flags
+wait_writeback:         lw      r2, PIPELINE_FLAGS       ; Pipeline flags
                     andi    r2, r2, PF_TILE_WR_DONE  ; Bit 1 is tile writer done
-                    bz      r2, wait_flush
+                    bz      r2, wait_writeback
                     lw      r7, (r6)                 ; Pop return address from stack
                     addi    r6, r6, 1
                     jalr    r7, r7

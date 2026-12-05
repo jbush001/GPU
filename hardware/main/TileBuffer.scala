@@ -34,22 +34,21 @@ class ColorQuad(implicit val cfg: GpuConfig) extends Quad {
   * Shaded 2x2 pixel quads arrive from [[FragmentShaderConductor]]. Each is
   * depth-tested and alpha-blended with the stored values, and the surviving
   * color and depth are written back. This data is stored entirely in on-chip
-  * SRAM. When the tile is complete, a flush operation streams its contents
+  * SRAM. When the tile is complete, a writeback operation streams its contents
   * to be written back to external memory and clears the buffer for the next
   * tile.
   *
   * Values are stored in a native formats ([[Color]] and [[Float32]]).
   * Conversion to the external-memory format happens downstream, during the
-  * flush. The depth and color buffers are cleared as a side effect of flushing
-  * the color buffer.
+  * writeback. The depth and color buffers are cleared as a side effect of
+  * writing back the color buffer.
   *
   * Constraints:
   *
   *   - The same quad location cannot be written within 2 consecutive cycles.
   *   - A minimum of 3 cycles must pass after the last write before initiating
-  *     a flush sequence to allow it to move through the pipeline.
-  *   - This module automatically clears the framebuffer data during a flush
-  *     operation. Retaining data across frames would require an additional
+  *     a writeback sequence to allow it to move through the pipeline.
+  *     writeback operation. Retaining data across frames would require an additional
   *     read-back operation.
   *
   * @todo Stencil buffers
@@ -60,15 +59,15 @@ class TileBuffer(implicit cfg: GpuConfig) extends Module {
   val io = IO(new Bundle {
     val colorQuad = Flipped(Valid(new ColorQuad))
     val controlRegWrite = Flipped(Valid(new ControlRegWrite))
-    val flushData = Decoupled(new Bundle {
+    val writebackData = Decoupled(new Bundle {
       val depth = Float32()
       val color = Color()
     })
   })
 
   // Configuration registers
-  val startFlush = WireInit(false.B)
-  val flushBufferSelReg = RegInit(RenderBufferId.Color) // depth or color buffer
+  val startWriteback = WireInit(false.B)
+  val writebackBufferSelReg = RegInit(RenderBufferId.Color) // depth or color buffer
   val clearColorReg = RegInit(0.U.asTypeOf(new Color))
   val clearDepthReg = RegInit(Float32.Zero)
   val enableDepthWriteReg = RegInit(true.B)
@@ -84,39 +83,39 @@ class TileBuffer(implicit cfg: GpuConfig) extends Module {
       is (ControlRegIndex.ClearDepth) {
         clearDepthReg := Float32(io.controlRegWrite.bits.data)
       }
-      is (ControlRegIndex.TileWriteFlags) {
+      is (ControlRegIndex.TileWritebackFlags) {
         enableDepthWriteReg := io.controlRegWrite.bits.data(0)
         enableDepthCheckReg := io.controlRegWrite.bits.data(1)
         enableBlendReg := io.controlRegWrite.bits.data(2)
       }
-      is (ControlRegIndex.TileWriteStart) {
-        startFlush := true.B
-        flushBufferSelReg := io.controlRegWrite.bits.data(0).asTypeOf(RenderBufferId())
+      is (ControlRegIndex.TileWritebackStart) {
+        startWriteback := true.B
+        writebackBufferSelReg := io.controlRegWrite.bits.data(0).asTypeOf(RenderBufferId())
       }
       is (ControlRegIndex.TileClearStart) {
-        startFlush := true.B
-        flushBufferSelReg := RenderBufferId.Color
+        startWriteback := true.B
+        writebackBufferSelReg := RenderBufferId.Color
       }
     }
   }
 
   val memorySize = (cfg.totalTilePixels) / Consts.pixelsPerQuad
   val memoryAddrBits = log2Up(memorySize)
-  val flushActiveReg = RegInit(false.B)
+  val writebackActiveReg = RegInit(false.B)
 
-  // Index of the pixel currently being flushed. The SRAMs are addressed by
-  // quad, but we need to flush pixels in raster order, so the upper
+  // Index of the pixel currently being writebacked. The SRAMs are addressed by
+  // quad, but we need to writeback pixels in raster order, so the upper
   // memoryAddrBits bits are the quad address and the low 2 bits select a
   // pixel within the quad.
   //
-  // Invariant: after the second cycle of a flush, flushCounterReg is the
+  // Invariant: after the second cycle of a writeback, writebackCounterReg is the
   // index of the pixel whose data is on the SRAM read port. The read address
-  // is driven from flushCounterNext to keep this true across the synchronous
-  // read latency, and the counter only advances when flushData fires to
+  // is driven from writebackCounterNext to keep this true across the synchronous
+  // read latency, and the counter only advances when writebackData fires to
   // maintain this even when there is backpressure.
-  val flushCounterReg = Reg(UInt((memoryAddrBits + 2).W))
-  val flushCounterNext = Mux(io.flushData.fire,
-    flushCounterReg + 1.U, flushCounterReg)
+  val writebackCounterReg = Reg(UInt((memoryAddrBits + 2).W))
+  val writebackCounterNext = Mux(io.writebackData.fire,
+    writebackCounterReg + 1.U, writebackCounterReg)
 
   // Each memory entry stores a complete quad.
   val colorMemory = SyncReadMem(memorySize, Vec(Consts.pixelsPerQuad, Color()))
@@ -126,21 +125,21 @@ class TileBuffer(implicit cfg: GpuConfig) extends Module {
   // each row of quads twice, once for the upper row of pixels, and again for
   // the lower.
   val coordBits = log2Up(cfg.tileSizePixels)
-  val flushX = flushCounterNext(coordBits - 1, 0)
-  val flushY = flushCounterNext(coordBits * 2 - 1, coordBits)
-  val flushAddress = (((flushY >> 1) ## (flushX >> 1)).asUInt)
+  val writebackX = writebackCounterNext(coordBits - 1, 0)
+  val writebackY = writebackCounterNext(coordBits * 2 - 1, coordBits)
+  val writebackAddress = (((writebackY >> 1) ## (writebackX >> 1)).asUInt)
 
-  // Note: we delay flush bank a cycle so it arrives with the data from memory
-  val flushBankReg = RegNext(flushY(0) ## flushX(0))
+  // Note: we delay writeback bank a cycle so it arrives with the data from memory
+  val writebackBankReg = RegNext(writebackY(0) ## writebackX(0))
 
-  // The memory read ports are shared between flush and pixel operations
+  // The memory read ports are shared between writeback and pixel operations
   // (which are never happening at the same time). Note we divide each
   // coordinate by two here to get the quad address from the pixel address.
   val inputQuadAddress = (io.colorQuad.bits.location.y(cfg.tileCoordBits - 1, 1) ##
     io.colorQuad.bits.location.x(cfg.tileCoordBits - 1, 1)).asUInt
-  val readAddress = Mux(flushActiveReg, flushAddress, inputQuadAddress)
-  val colorReadVal = colorMemory.read(readAddress, io.colorQuad.valid || flushActiveReg)
-  val depthReadVal = depthMemory.read(readAddress, io.colorQuad.valid || flushActiveReg)
+  val readAddress = Mux(writebackActiveReg, writebackAddress, inputQuadAddress)
+  val colorReadVal = colorMemory.read(readAddress, io.colorQuad.valid || writebackActiveReg)
+  val depthReadVal = depthMemory.read(readAddress, io.colorQuad.valid || writebackActiveReg)
 
   // Pipelined quad address registers
   val quadAddressStage1Reg = RegNext(readAddress)
@@ -148,29 +147,29 @@ class TileBuffer(implicit cfg: GpuConfig) extends Module {
 
   // Clear writes are delayed one cycle after reads, as memory is modeled
   // as write first.
-  val clearAddressReg = RegNext(flushAddress)
-  val writeAddress = Mux(flushActiveReg, clearAddressReg, quadAddressStage2Reg)
+  val clearAddressReg = RegNext(writebackAddress)
+  val writeAddress = Mux(writebackActiveReg, clearAddressReg, quadAddressStage2Reg)
 
-  // Only one of these will be valid depending on flushBufferSel.
-  io.flushData.bits.depth := depthReadVal(flushBankReg)
-  io.flushData.bits.color := colorReadVal(flushBankReg)
+  // Only one of these will be valid depending on writebackBufferSel.
+  io.writebackData.bits.depth := depthReadVal(writebackBankReg)
+  io.writebackData.bits.color := colorReadVal(writebackBankReg)
 
-  val flushDataValidReg = RegInit(false.B)
-  io.flushData.valid := flushDataValidReg
+  val writebackDataValidReg = RegInit(false.B)
+  io.writebackData.valid := writebackDataValidReg
 
-  // Flush state handling.
-  when(startFlush) {
-    assert(!flushActiveReg,
-      "TileBuffer flush started while another flush is active")
-    flushActiveReg := true.B
-    flushCounterReg := 0.U
-  }.elsewhen(flushActiveReg && flushCounterReg.andR && io.flushData.ready) {
-    // Last cycle of flush transfer
-    flushActiveReg := false.B
-    flushDataValidReg := false.B
-  }.elsewhen(flushActiveReg) {
-    flushCounterReg := flushCounterNext
-    flushDataValidReg := true.B
+  // Writeback state handling.
+  when(startWriteback) {
+    assert(!writebackActiveReg,
+      "TileBuffer writeback started while another writeback is active")
+    writebackActiveReg := true.B
+    writebackCounterReg := 0.U
+  }.elsewhen(writebackActiveReg && writebackCounterReg.andR && io.writebackData.ready) {
+    // Last cycle of writeback transfer
+    writebackActiveReg := false.B
+    writebackDataValidReg := false.B
+  }.elsewhen(writebackActiveReg) {
+    writebackCounterReg := writebackCounterNext
+    writebackDataValidReg := true.B
   }
 
   val colorWriteVal = Wire(Vec(Consts.pixelsPerQuad, new Color))
@@ -205,24 +204,24 @@ class TileBuffer(implicit cfg: GpuConfig) extends Module {
       stage2.oldWeightedColorReg +| stage2.newColorReg,
       stage2.newColorReg)
 
-    val isClearLane = (flushBankReg === pixel.U)
+    val isClearLane = (writebackBankReg === pixel.U)
 
     val colorClearEnable = isClearLane &&
-      (flushBufferSelReg === RenderBufferId.Color) &&
-      io.flushData.fire
-    colorWriteMask(pixel) := Mux(flushActiveReg, colorClearEnable, stage2.maskReg)
-    colorWriteVal(pixel) := Mux(flushActiveReg, clearColorReg, blended)
+      (writebackBufferSelReg === RenderBufferId.Color) &&
+      io.writebackData.fire
+    colorWriteMask(pixel) := Mux(writebackActiveReg, colorClearEnable, stage2.maskReg)
+    colorWriteVal(pixel) := Mux(writebackActiveReg, clearColorReg, blended)
 
-    // Note: all buffers are cleared when we flush the color buffer. We don't commonly
-    // flush the depth buffer, so this is an optimization. If there is a request to
-    // explicitly flush the depth buffer, that should be flushed first.
+    // Note: all buffers are cleared when we writeback the color buffer. We don't commonly
+    // writeback the depth buffer, so this is an optimization. If there is a request to
+    // explicitly writeback the depth buffer, that should be writebacked first.
     val depthClearEnable = isClearLane &&
-      (flushBufferSelReg === RenderBufferId.Color) &&
-      io.flushData.fire
-    depthWriteMask(pixel) := Mux(flushActiveReg,
+      (writebackBufferSelReg === RenderBufferId.Color) &&
+      io.writebackData.fire
+    depthWriteMask(pixel) := Mux(writebackActiveReg,
       depthClearEnable,
       stage2.maskReg && enableDepthWriteReg)
-    depthWriteVal(pixel) := Mux(flushActiveReg, clearDepthReg, stage2.newDepthReg)
+    depthWriteVal(pixel) := Mux(writebackActiveReg, clearDepthReg, stage2.newDepthReg)
   }
 
   colorMemory.write(writeAddress, colorWriteVal, colorWriteMask)

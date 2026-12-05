@@ -55,7 +55,7 @@ class RenderTests extends AnyFunSuite with ChiselSim with TestHelpers {
 
   object CommandId {
     val Nop = 0
-    val Flush = 1
+    val Writeback = 1
     val LoadShaderState = 2
     val Halt = 3
     val SetTileOffset = 4
@@ -226,7 +226,7 @@ class RenderTests extends AnyFunSuite with ChiselSim with TestHelpers {
 
         val tileAddress = framebufferAddress + ((fbSize * cfg.tileSizePixels * tileRow) +
             (cfg.tileSizePixels * tileColumn)) * 4
-        enqueueCommandWord(CommandId.Flush)
+        enqueueCommandWord(CommandId.Writeback)
         enqueueCommandWord(tileAddress)
         enqueueCommandWord(0)
         enqueueCommandWord(fbSize * 4)

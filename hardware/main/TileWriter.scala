@@ -25,7 +25,7 @@ import chisel3.util._
 class TileWriter(implicit cfg: GpuConfig) extends Module {
   val io = IO(new Bundle {
     val writePort = new MemWritePort
-    val flushData = Flipped(Decoupled(new Bundle {
+    val writebackData = Flipped(Decoupled(new Bundle {
       val depth = Float32()
       val color = Color()
     }))
@@ -43,16 +43,16 @@ class TileWriter(implicit cfg: GpuConfig) extends Module {
 
   when (io.controlRegWrite.valid) {
     switch(io.controlRegWrite.bits.address) {
-      is (ControlRegIndex.TileWriteAddressL) {
+      is (ControlRegIndex.TileWritebackAddressL) {
         outputAddressReg(0) := io.controlRegWrite.bits.data
       }
-      is (ControlRegIndex.TileWriteAddressH) {
+      is (ControlRegIndex.TileWritebackAddressH) {
         outputAddressReg(1) := io.controlRegWrite.bits.data
       }
-      is (ControlRegIndex.TileWriteStride) {
+      is (ControlRegIndex.TileWritebackStride) {
         outputStrideReg := io.controlRegWrite.bits.data
       }
-      is (ControlRegIndex.TileWriteStart) {
+      is (ControlRegIndex.TileWritebackStart) {
         writeStart := true.B
       }
       is (ControlRegIndex.TileClearStart) {
@@ -81,9 +81,9 @@ class TileWriter(implicit cfg: GpuConfig) extends Module {
   // XXX: using the upsizer like this is an inefficient way to handle this,
   // since it only uses half the clock speed, during which it occupies
   // the bus. There should be probably be a burst FIFO here.
-  upsizer.io.narrow.valid := io.flushData.valid && writing
-  upsizer.io.narrow.bits := io.flushData.bits.color.toArgb32
-  io.flushData.ready := stateReg === State.Clear ||
+  upsizer.io.narrow.valid := io.writebackData.valid && writing
+  upsizer.io.narrow.bits := io.writebackData.bits.color.toArgb32
+  io.writebackData.ready := stateReg === State.Clear ||
     (writing && upsizer.io.narrow.ready)
   io.writePort.data <> upsizer.io.wide
   io.done := stateReg === State.Idle
@@ -126,7 +126,7 @@ class TileWriter(implicit cfg: GpuConfig) extends Module {
       }
     }
     is (State.Clear) {
-      when (io.flushData.fire) {
+      when (io.writebackData.fire) {
         when (clearCountReg === (cfg.totalTilePixels - 1).U) {
           stateReg := State.Idle
         }.otherwise {
