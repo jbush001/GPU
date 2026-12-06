@@ -37,72 +37,72 @@ class FloatReciprocal extends Module {
   })
 
   class Stage1 {
-    val estimate = RegEnable(true.B ## ReciprocalLut(io.divisor.fraction(22, 17)), 0.U, io.en) // 7 bits
-    val sign = RegEnable(io.divisor.isNegative, false.B, io.en)
-    val exponent = RegEnable(253.U - io.divisor.exponent, 0.U, io.en)
-    val divisor = RegEnable(io.divisor.fullFraction, 0.U, io.en) // 24 bits
-    val resultIsInf = RegEnable(io.divisor.isZero, false.B, io.en)
-    val resultIsNaN = RegEnable(io.divisor.isNaN, false.B, io.en)
-    val resultIsZero = RegEnable(io.divisor.isInf, false.B, io.en)
+    val estimate = RegEnable(true.B ## ReciprocalLut(io.divisor.fraction(22, 17)), io.en) // 7 bits
+    val sign = RegEnable(io.divisor.isNegative, io.en)
+    val exponent = RegEnable(253.U - io.divisor.exponent, io.en)
+    val divisor = RegEnable(io.divisor.fullFraction, io.en) // 24 bits
+    val resultIsInf = RegEnable(io.divisor.isZero, io.en)
+    val resultIsNaN = RegEnable(io.divisor.isNaN, io.en)
+    val resultIsZero = RegEnable(io.divisor.isInf, io.en)
   }
   val stage1 = new Stage1()
 
   class Stage2 {
-    val sign = RegEnable(stage1.sign, false.B, io.en)
-    val exponent = RegEnable(stage1.exponent, 0.U, io.en)
-    val divisor = RegEnable(stage1.divisor, 0.U, io.en)
-    val estimate = RegEnable(stage1.estimate, 0.U, io.en) // 7 bits
+    val sign = RegEnable(stage1.sign, io.en)
+    val exponent = RegEnable(stage1.exponent, io.en)
+    val divisor = RegEnable(stage1.divisor, io.en)
+    val estimate = RegEnable(stage1.estimate, io.en) // 7 bits
 
     // Note: we do a reduced precision multiply here to save gates.
     val product = (stage1.estimate * stage1.divisor) // 31 bits
     val productRounded = product(30, 7) + product(6)
 
     // This is equivalent to 2 - product
-    val error = RegEnable((~productRounded + 1.U), 0.U, io.en)
+    val error = RegEnable((~productRounded + 1.U), io.en)
 
-    val resultIsInf = RegEnable(stage1.resultIsInf, false.B, io.en)
-    val resultIsNaN = RegEnable(stage1.resultIsNaN, false.B, io.en)
-    val resultIsZero = RegEnable(stage1.resultIsZero, false.B, io.en)
+    val resultIsInf = RegEnable(stage1.resultIsInf, io.en)
+    val resultIsNaN = RegEnable(stage1.resultIsNaN, io.en)
+    val resultIsZero = RegEnable(stage1.resultIsZero, io.en)
   }
   val stage2 = new Stage2()
 
   class Stage3 {
-    val sign = RegEnable(stage2.sign, false.B, io.en)
-    val exponent = RegEnable(stage2.exponent, 0.U, io.en)
-    val divisor = RegEnable(stage2.divisor, 0.U, io.en)
+    val sign = RegEnable(stage2.sign, io.en)
+    val exponent = RegEnable(stage2.exponent, io.en)
+    val divisor = RegEnable(stage2.divisor, io.en)
 
     val product = stage2.estimate * stage2.error // 7 + 24 = 31 bits
     val productRounded = product(30, 7) + product(6)
-    val estimate = RegEnable(productRounded, 0.U, io.en) // 24 bits
-    val resultIsInf = RegEnable(stage2.resultIsInf, false.B, io.en)
-    val resultIsNaN = RegEnable(stage2.resultIsNaN, false.B, io.en)
-    val resultIsZero = RegEnable(stage2.resultIsZero, false.B, io.en)
+    val estimate = RegEnable(productRounded, io.en) // 24 bits
+    val resultIsInf = RegEnable(stage2.resultIsInf, io.en)
+    val resultIsNaN = RegEnable(stage2.resultIsNaN, io.en)
+    val resultIsZero = RegEnable(stage2.resultIsZero, io.en)
   }
   val stage3 = new Stage3()
 
   class Stage4 {
-    val sign = RegEnable(stage3.sign, false.B, io.en)
-    val exponent = RegEnable(stage3.exponent, 0.U, io.en)
-    val estimate = RegEnable(stage3.estimate, 0.U, io.en)
+    val sign = RegEnable(stage3.sign, io.en)
+    val exponent = RegEnable(stage3.exponent, io.en)
+    val estimate = RegEnable(stage3.estimate, io.en)
     val product = stage3.estimate * stage3.divisor // 24 + 24 = 48 bits
     val productRounded = (product(46, 23) + product(22))(23, 0)
 
-    val error = RegEnable((~productRounded + 1.U), 0.U, io.en)
-    val resultIsInf = RegEnable(stage3.resultIsInf, false.B, io.en)
-    val resultIsNaN = RegEnable(stage3.resultIsNaN, false.B, io.en)
-    val resultIsZero = RegEnable(stage3.resultIsZero, false.B, io.en)
+    val error = RegEnable((~productRounded + 1.U), io.en)
+    val resultIsInf = RegEnable(stage3.resultIsInf, io.en)
+    val resultIsNaN = RegEnable(stage3.resultIsNaN, io.en)
+    val resultIsZero = RegEnable(stage3.resultIsZero, io.en)
   }
   val stage4 = new Stage4()
 
   class Stage5 {
-    val sign = RegEnable(stage4.sign, false.B, io.en)
-    val exponent = RegEnable(stage4.exponent, 0.U, io.en)
+    val sign = RegEnable(stage4.sign, io.en)
+    val exponent = RegEnable(stage4.exponent, io.en)
     val product = stage4.estimate * stage4.error // 24 + 24 = 48 bits
     val productRounded = (product(46, 23) + product(22))(23, 0)
-    val estimate = RegEnable(productRounded, 0.U, io.en)
-    val resultIsInf = RegEnable(stage4.resultIsInf, false.B, io.en)
-    val resultIsNaN = RegEnable(stage4.resultIsNaN, false.B, io.en)
-    val resultIsZero = RegEnable(stage4.resultIsZero, false.B, io.en)
+    val estimate = RegEnable(productRounded, io.en)
+    val resultIsInf = RegEnable(stage4.resultIsInf, io.en)
+    val resultIsNaN = RegEnable(stage4.resultIsNaN, io.en)
+    val resultIsZero = RegEnable(stage4.resultIsZero, io.en)
   }
   val stage5 = new Stage5()
 
