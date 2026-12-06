@@ -115,21 +115,21 @@ class CommandProcessor(implicit cfg: GpuConfig) extends Module {
 
   pipeline.io.halt := io.halt
   pipeline.io.loadProgram := io.loadProgram
-  val mmioAddr = pipeline.io.mmio.regWrite.bits.address
-  io.controlRegWrite.bits.address := mmioAddr(ControlRegIndex.width - 1, 0)
+  val mmioWriteAddr = pipeline.io.mmio.regWrite.bits.address
+  io.controlRegWrite.bits.address := mmioWriteAddr(ControlRegIndex.width - 1, 0)
   io.controlRegWrite.bits.data := pipeline.io.mmio.regWrite.bits.data
   io.controlRegWrite.valid := false.B
   dma.io.startTransfer.valid := false.B
   io.writeScratchpad.valid := false.B
-  io.writeScratchpad.bits.addr := mmioAddr(1, 0)
+  io.writeScratchpad.bits.addr := mmioWriteAddr(1, 0)
   io.writeScratchpad.bits.data := pipeline.io.mmio.regWrite.bits.data
 
   when (pipeline.io.mmio.regWrite.valid) {
     // MMIO writes
-    when (mmioAddr(31, 8) === 0xffffff.U) {
+    when (mmioWriteAddr(31, 8) === 0xffffff.U) {
       io.controlRegWrite.valid := true.B
     }.otherwise {
-      switch (mmioAddr) {
+      switch (mmioWriteAddr) {
         is(RegAddresses.DmaAddrL) {
           dmaStartAddressReg(0) := pipeline.io.mmio.regWrite.bits.data
         }
@@ -153,7 +153,7 @@ class CommandProcessor(implicit cfg: GpuConfig) extends Module {
     fenceCounter := fenceCounter + 1.U
   }
 
-  io.readScratchpadAddr := mmioAddr(1, 0)
+  io.readScratchpadAddr := pipeline.io.mmio.regReadAddr.bits(1, 0)
   val mmioReadResponseReg = Reg(UInt(32.W))
   dma.io.dmaData.ready := false.B
   when (pipeline.io.mmio.regReadAddr.valid) {
