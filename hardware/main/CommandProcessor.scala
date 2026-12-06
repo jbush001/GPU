@@ -381,7 +381,7 @@ class CpPipeline extends Module {
   ///////////////////////////////////////////////////////////////////
   branchPc := idInstructionReg.imm.asUInt(intAddressWidth - 1, 0)
   val exMemoryAddress = idOperand0Reg + idInstructionReg.getExtendedImm
-  val addrIsMmio = exMemoryAddress(31, intAddressWidth).orR
+  val addrIsMmio = exMemoryAddress(31)
   io.mmio.regWrite.bits.address := exMemoryAddress
   io.mmio.regWrite.bits.data := idOperand1Reg
   io.mmio.regWrite.valid := false.B
