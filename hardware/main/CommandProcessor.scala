@@ -324,9 +324,6 @@ class CpPipeline extends Module {
   val branchTaken = WireInit(false.B)
   val branchPc = WireInit(0.U(intAddressWidth.W))
   val exAluResult = WireInit(0.U(dataWidth.W))
-  val exValidReg = RegInit(false.B)
-  val exInstructionReg = Reg(new Instruction)
-  val exAluResultReg = Reg(UInt(dataWidth.W))
   val writebackIndex = Wire(UInt(log2Up(numRegisters).W))
   val writebackData = WireInit(0.U(dataWidth.W))
   val writebackValid = WireInit(false.B)
@@ -442,9 +439,10 @@ class CpPipeline extends Module {
     }
   }
 
-  // Pipeline read/write report, for local load and stores, as well as for the
-  // host to write into instruction memory
   val memWriteEn = (io.halt && io.loadProgram.valid) || isLocalStore
+
+  // Pipeline read/write port, for local load and stores, as well as for the
+  // host to write into instruction memory
   val exMemoryResult = intMem.readWrite(
     Mux(io.halt, imLoadAddressReg, exMemoryAddress),
     Mux(io.halt, io.loadProgram.bits, idOperand1Reg),
@@ -452,11 +450,11 @@ class CpPipeline extends Module {
     memWriteEn
   )
 
+  val exValidReg = RegNext(idValidReg, init = false.B)
   val exPcReg = RegNext(idPcReg)
   val exWritebackMmioReg = RegNext(exWritebackMmio)
-  exValidReg := idValidReg
-  exInstructionReg := idInstructionReg
-  exAluResultReg := exAluResult
+  val exInstructionReg = RegNext(idInstructionReg)
+  val exAluResultReg = RegNext(exAluResult)
 
   ///////////////////////////////////////////////////////////////////
   // Stage 4: Writeback
