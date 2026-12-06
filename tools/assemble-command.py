@@ -118,6 +118,8 @@ class Assembler:
         self.code = []
         self.fixups = []
         self.line_map = {}
+        self.last_load_dest = None
+        self.last_load_line = 0
 
     def assemble(self, source):
         for lineno, line in enumerate(source.split('\n'), 1):
@@ -205,8 +207,8 @@ class Assembler:
                 if is_int_operand(value):
                     self.code.append(parse_word_operand(lineno, value))
                 else:
-                    self.add_fixup('data', value, lineno)
                     self.code.append(0)
+                    self.add_fixup('data', value, lineno)
 
                 if index == len(tokens):
                     break
@@ -236,8 +238,8 @@ class Assembler:
             rd = parse_reg_operand(lineno, next_token())
             match(',')
             target_label = next_token()
-            self.add_fixup('imm', target_label, lineno)
             self.emit_inst(lineno, INSTRS['ori'][0], rd, 0, 0, 0)
+            self.add_fixup('imm', target_label, lineno)
         elif lookahead == 'move':
             # Pseudo-instruction that expands to addi rd, rs, 0
             rd = parse_reg_operand(lineno, next_token())
@@ -253,26 +255,26 @@ class Assembler:
             rs = parse_reg_operand(lineno, next_token())
             match(',')
             target = next_token()
-            self.add_fixup('imm', target, lineno)
             self.emit_inst(lineno, INSTRS['beq'][0], 0, rs, 0)
+            self.add_fixup('imm', target, lineno)
         elif lookahead == 'bnz':
             # Branch if not zero. Pseudo-instruction that expands to bne rs, r0, target
             rs = parse_reg_operand(lineno, next_token())
             match(',')
             target = next_token()
-            self.add_fixup('imm', target, lineno)
             self.emit_inst(lineno, INSTRS['bne'][0], 0, rs, 0)
+            self.add_fixup('imm', target, lineno)
         elif lookahead == 'b':
             # Unconditional branch. This is a pseudo-instruction that expands to beq r0, r0, target
             target = next_token()
-            self.add_fixup('imm', target, lineno)
             self.emit_inst(lineno, INSTRS['beq'][0], 0, 0, 0)
+            self.add_fixup('imm', target, lineno)
         elif lookahead == 'jal':
             rd = parse_reg_operand(lineno, next_token())
             match(',')
             target = next_token()
-            self.add_fixup('imm', target, lineno)
             self.emit_inst(lineno, INSTRS['jalr'][0], rd, 0, 0)
+            self.add_fixup('imm', target, lineno)
         else:
             if lookahead in INSTRS:
                 opcode, format = INSTRS[lookahead]
@@ -308,6 +310,7 @@ class Assembler:
                 #   ld rd, address -> ld rd, address(0)
                 #   ld rd, label(offsetreg) -> label rd, address(offsetreg)
                 lookahead = next_token()
+                needs_fixup = False
                 if is_int_operand(lookahead):
                     # Numeric offset, with or without a register base
                     imm = parse_imm_operand(lineno, lookahead)
@@ -326,7 +329,7 @@ class Assembler:
                     if lookahead is None:
                         raise AssembleError(lineno, 'Expected load/store offset or base register')
 
-                    self.add_fixup('imm', lookahead, lineno)
+                    needs_fixup = True
                     imm = 0
                     if next_token() == '(':
                         ptr_reg = parse_reg_operand(lineno, next_token())
@@ -338,14 +341,17 @@ class Assembler:
                     self.emit_inst(lineno, opcode, 0, ptr_reg, op0, imm)
                 else:
                     self.emit_inst(lineno, opcode, op0, ptr_reg, 0, imm)
+
+                if needs_fixup:
+                    self.add_fixup('imm', lookahead, lineno)
             elif format == FMT_COND_BRANCH:
                 rs1 = parse_reg_operand(lineno, next_token())
                 match(',')
                 rs2 = parse_reg_operand(lineno, next_token())
                 match(',')
                 target = next_token()
-                self.add_fixup('imm', target, lineno)
                 self.emit_inst(lineno, opcode, 0, rs1, rs2)
+                self.add_fixup('imm', target, lineno)
             elif format == FMT_JALR:
                 rd = parse_reg_operand(lineno, next_token())
                 match(',')
@@ -361,7 +367,10 @@ class Assembler:
         return len(self.code)
 
     def add_fixup(self, kind, symbol, lineno):
-        self.fixups.append((self.get_current_addr(), kind, symbol, lineno))
+        """Called after an instruction that references a label, it will adjust
+        the immediate field with the address
+        """
+        self.fixups.append((self.get_current_addr() - 1, kind, symbol, lineno))
 
     def emit_label(self, name, lineno):
         """Assign a label to the current address."""
@@ -371,6 +380,17 @@ class Assembler:
         self.labels[name] = len(self.code)
 
     def emit_inst(self, lineno, opcode, rd, rs1, rs2, imm = 0):
+        # Check for load RAW hazard and insert nop if needed.
+        if rs1 == self.last_load_dest or rs2 == self.last_load_dest:
+            self.line_map.setdefault(self.last_load_line, []).append(len(self.code))
+            self.code.append(0)  # Insert nop
+
+        if opcode == INSTRS['lw'][0] and rd != 0:
+            self.last_load_dest = rd
+            self.last_load_line = lineno
+        else:
+            self.last_load_dest = None
+
         value = (imm << 14) | (rs2 << 11) | (rs1 << 8) | (rd << 5) | opcode
         self.line_map.setdefault(lineno, []).append(len(self.code))
         self.code.append(value)

@@ -301,8 +301,7 @@ class CpPipeline extends Module {
       CpOpcode.XOR, CpOpcode.ADD, CpOpcode.SUB, CpOpcode.SLTU,
       CpOpcode.SLL, CpOpcode.SRL, CpOpcode.ANDI, CpOpcode.ORI,
       CpOpcode.XORI, CpOpcode.ADDI, CpOpcode.SUBI, CpOpcode.SLTUI,
-      CpOpcode.SLLI, CpOpcode.SRLI,
-      CpOpcode.MOVEHI).contains(opcode)
+      CpOpcode.SLLI, CpOpcode.SRLI, CpOpcode.MOVEHI, CpOpcode.JALR).contains(opcode)
 
     def isLoad: Bool = opcode === CpOpcode.LW
     def isCall: Bool = opcode === CpOpcode.JALR
@@ -324,13 +323,13 @@ class CpPipeline extends Module {
 
   val branchTaken = WireInit(false.B)
   val branchPc = WireInit(0.U(intAddressWidth.W))
+  val exAluResult = WireInit(0.U(dataWidth.W))
+  val exValidReg = RegInit(false.B)
+  val exInstructionReg = Reg(new Instruction)
+  val exAluResultReg = Reg(UInt(dataWidth.W))
   val writebackIndex = Wire(UInt(log2Up(numRegisters).W))
   val writebackData = WireInit(0.U(dataWidth.W))
   val writebackValid = WireInit(false.B)
-
-  def bypassOperand(regIndex: UInt, regData: UInt): UInt = {
-    Mux(writebackValid && writebackIndex === regIndex, writebackData, regData)
-  }
 
   ///////////////////////////////////////////////////////////////////
   // Stage 1: Instruction fetch
@@ -349,58 +348,70 @@ class CpPipeline extends Module {
   ///////////////////////////////////////////////////////////////////
   // Stage 2: Instruction decode/register fetch
   ///////////////////////////////////////////////////////////////////
+  val idHasAluResultReg = Reg(Bool())
+
+  def getForwardedOperand(regIndex: UInt): UInt = {
+    val result = Wire(UInt(dataWidth.W))
+    when (regIndex === 0.U) {
+      result := 0.U
+    }.elsewhen (idValidReg && idHasAluResultReg && idInstructionReg.rd === regIndex) {
+      result := exAluResult
+    }.elsewhen (writebackValid && writebackIndex === regIndex) {
+      result := writebackData
+    }.otherwise {
+      result := registerFileReg(regIndex)
+    }
+
+    result
+  }
+
+  idHasAluResultReg := ifInstruction.hasAluResult
   val idValidReg = RegNext(ifValidReg && !branchTaken, init = false.B)
   val idPcReg = RegNext(pcReg)
   val idInstructionReg = RegNext(ifInstruction)
-  val idOperand1Reg = RegNext(bypassOperand(ifInstruction.rs1, registerFileReg(ifInstruction.rs1)))
-  val idOperand2Reg = RegNext(bypassOperand(ifInstruction.rs2, registerFileReg(ifInstruction.rs2)))
+  val idOperand0Reg = RegNext(getForwardedOperand(ifInstruction.rs1))
+  val idOperand1Reg = RegNext(Mux(ifInstruction.isImmediate,
+    ifInstruction.getExtendedImm,
+    getForwardedOperand(ifInstruction.rs2)
+  ))
+
   when (writebackValid) {
     registerFileReg(writebackIndex) := writebackData
   }
-
-  // r0 is hardwired to zero. By assigning this last, CIRCT will optimize all
-  // storage and logic for it away.
-  registerFileReg(0) := 0.U
 
   ///////////////////////////////////////////////////////////////////
   // Stage 3: Execute/data memory access
   ///////////////////////////////////////////////////////////////////
   branchPc := idInstructionReg.imm.asUInt(intAddressWidth - 1, 0)
-  val exAluOp0 = bypassOperand(idInstructionReg.rs1, idOperand1Reg)
-  val exAluOp1 = Mux(idInstructionReg.isImmediate,
-    idInstructionReg.getExtendedImm,
-    bypassOperand(idInstructionReg.rs2, idOperand2Reg)
-  )
-
-  val exMemoryAddress = exAluOp0 + idInstructionReg.getExtendedImm
+  val exMemoryAddress = idOperand0Reg + idInstructionReg.getExtendedImm
   val addrIsMmio = exMemoryAddress(31, intAddressWidth).orR
   io.mmio.regWrite.bits.address := exMemoryAddress
-  io.mmio.regWrite.bits.data := exAluOp1
+  io.mmio.regWrite.bits.data := idOperand1Reg
   io.mmio.regWrite.valid := false.B
   io.mmio.regReadAddr.bits := exMemoryAddress
   io.mmio.regReadAddr.valid := false.B
 
-  val exAluResult = WireInit(0.U(dataWidth.W))
   val exWritebackMmio = WireInit(false.B)
   val isLocalStore = WireInit(false.B)
   val isLocalLoad = WireInit(false.B)
   when (idValidReg) {
     switch (idInstructionReg.opcode) {
-      is (CpOpcode.AND, CpOpcode.ANDI) { exAluResult := exAluOp0 & exAluOp1 }
-      is (CpOpcode.OR, CpOpcode.ORI) { exAluResult := exAluOp0 | exAluOp1 }
-      is (CpOpcode.XOR, CpOpcode.XORI) { exAluResult := exAluOp0 ^ exAluOp1 }
-      is (CpOpcode.ADD, CpOpcode.ADDI) { exAluResult := exAluOp0 + exAluOp1 }
-      is (CpOpcode.SUB, CpOpcode.SUBI) { exAluResult := exAluOp0 - exAluOp1 }
-      is (CpOpcode.SLTU, CpOpcode.SLTUI) { exAluResult := (exAluOp0 < exAluOp1).asUInt }
-      is (CpOpcode.SLL, CpOpcode.SLLI) { exAluResult := exAluOp0 << exAluOp1(4, 0) }
-      is (CpOpcode.SRL, CpOpcode.SRLI) { exAluResult := exAluOp0 >> exAluOp1(4, 0) }
+      is (CpOpcode.AND, CpOpcode.ANDI) { exAluResult := idOperand0Reg & idOperand1Reg }
+      is (CpOpcode.OR, CpOpcode.ORI) { exAluResult := idOperand0Reg | idOperand1Reg }
+      is (CpOpcode.XOR, CpOpcode.XORI) { exAluResult := idOperand0Reg ^ idOperand1Reg }
+      is (CpOpcode.ADD, CpOpcode.ADDI) { exAluResult := idOperand0Reg + idOperand1Reg }
+      is (CpOpcode.SUB, CpOpcode.SUBI) { exAluResult := idOperand0Reg - idOperand1Reg }
+      is (CpOpcode.SLTU, CpOpcode.SLTUI) { exAluResult := (idOperand0Reg < idOperand1Reg).asUInt }
+      is (CpOpcode.SLL, CpOpcode.SLLI) { exAluResult := idOperand0Reg << idOperand1Reg(4, 0) }
+      is (CpOpcode.SRL, CpOpcode.SRLI) { exAluResult := idOperand0Reg >> idOperand1Reg(4, 0) }
+      is (CpOpcode.MOVEHI) { exAluResult := idInstructionReg.imm.asUInt ## idOperand0Reg(13, 0) }
       is (CpOpcode.BEQ) {
-        when (exAluOp0 === exAluOp1) {
+        when (idOperand0Reg === idOperand1Reg) {
           branchTaken := true.B
         }
       }
       is (CpOpcode.BNE) {
-        when (exAluOp0 =/= exAluOp1) {
+        when (idOperand0Reg =/= idOperand1Reg) {
           branchTaken := true.B
         }
       }
@@ -418,11 +429,15 @@ class CpPipeline extends Module {
         }.otherwise {
           isLocalStore := true.B
         }
+
+        if (enableTrace) {
+          printf(cf"${idPcReg}%x: mem[${exMemoryAddress}%x] = ${idOperand1Reg}%x\n")
+        }
       }
-      is (CpOpcode.MOVEHI) { exAluResult := idInstructionReg.imm.asUInt ## exAluOp0(13, 0) }
       is (CpOpcode.JALR) {
         branchTaken := true.B
         branchPc := exMemoryAddress(intAddressWidth - 1, 0)
+        exAluResult := idPcReg + 1.U
       }
     }
   }
@@ -432,41 +447,35 @@ class CpPipeline extends Module {
   val memWriteEn = (io.halt && io.loadProgram.valid) || isLocalStore
   val exMemoryResult = intMem.readWrite(
     Mux(io.halt, imLoadAddressReg, exMemoryAddress),
-    Mux(io.halt, io.loadProgram.bits, exAluOp1),
+    Mux(io.halt, io.loadProgram.bits, idOperand1Reg),
     isLocalLoad || memWriteEn,
     memWriteEn
   )
 
-  val exValidReg = RegNext(idValidReg, init = false.B)
   val exPcReg = RegNext(idPcReg)
-  val exInstructionReg = RegNext(idInstructionReg)
-  val exAluResultReg = RegNext(exAluResult)
   val exWritebackMmioReg = RegNext(exWritebackMmio)
+  exValidReg := idValidReg
+  exInstructionReg := idInstructionReg
+  exAluResultReg := exAluResult
 
   ///////////////////////////////////////////////////////////////////
   // Stage 4: Writeback
   ///////////////////////////////////////////////////////////////////
   writebackIndex := exInstructionReg.rd
-  val wbMemLoadResult = Mux(exWritebackMmioReg, io.mmio.regReadData, exMemoryResult)
-
-  // Note: check explicitly against r0 to ensure it isn't forwarded.
-  writebackValid := exValidReg && exInstructionReg.rd =/= 0.U && (
-    exInstructionReg.hasAluResult || exInstructionReg.isLoad || exInstructionReg.isCall
+  writebackValid := exValidReg && (
+    exInstructionReg.hasAluResult || exInstructionReg.isLoad
   )
 
-  writebackData := Mux1H(Seq(
-    exInstructionReg.hasAluResult -> exAluResultReg,
-    exInstructionReg.isLoad       -> wbMemLoadResult,
-    exInstructionReg.isCall       -> (exPcReg + 1.U)
-  ))
+  val wbMemLoadResult = Mux(exWritebackMmioReg, io.mmio.regReadData, exMemoryResult)
+  writebackData := Mux(exInstructionReg.hasAluResult, exAluResultReg, wbMemLoadResult)
 
   if (enableTrace) {
     when (writebackValid) {
       printf(cf"${exPcReg}%x: r${writebackIndex} = ${writebackData}%x\n")
     }
-
-    when (io.mmio.regWrite.valid || isLocalStore) {
-      printf(cf"${idPcReg}%x: mem[${exMemoryAddress}%x] = ${exAluOp1}%x\n")
-    }
   }
+
+  // r0 is hardwired to zero. By assigning this last, CIRCT will optimize all
+  // storage and logic for it away.
+  registerFileReg(0) := 0.U
 }
