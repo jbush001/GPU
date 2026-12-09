@@ -15,49 +15,53 @@
 ;
 
 
+; This runs on the command processor during RenderTests, but serves as a
+; template for the real command program.
+;
 ; Scratchpad0 an Scratchpad1 denote the beginning and end of the command buffer.
 ; When they are equal, the buffer is empty and this program busy waits.
 ;
 ; The following registers are dedicated:
 ;
 ;   r6  Stack pointer
-;   r7  Subroutine return address
+;   r7  Return address
 ;
 
-; ------------------------------------------------------------------------------
+;-------------------------------------------------------------------------------
 ; Constants
-; ------------------------------------------------------------------------------
+;-------------------------------------------------------------------------------
 
-.define DMA_ADDR_LOW 0xfffffe00
-.define DMA_ADDR_HIGH 0xfffffe01
-.define DMA_LENGTH 0xfffffe02
-.define DMA_STATUS 0xfffffe03
-.define DMA_DATA 0xfffffe04
-.define PIPELINE_FLAGS 0xfffffe05
-.define FENCE_COUNTER 0xfffffe06
-.define SCRATCHPAD_0 0xfffffe08
-.define SCRATCHPAD_1 0xfffffe09
-.define FRAG_SHADER_L 0xffffff04
-.define FRAG_SHADER_H 0xffffff05
-.define NUM_VARYINGS 0xffffff06
-.define TILE_OFFSET_X 0xffffff07
-.define TILE_OFFSET_Y 0xffffff08
-.define TILE_WRITEBACK_ADDR_L 0xffffff09
-.define TILE_WRITEBACK_ADDR_H 0xffffff0a
-.define TILE_WRITEBACK_STRIDE 0xffffff0b
-.define TILE_WRITEBACK_START 0xffffff0c
-.define TILE_CLEAR_START 0xffffff0d
-.define VERTEX_VPM_ADDR 0xffffff0e
-.define FENCE 0xffffff0f
+.define DMA_ADDR_LOW            0xfffffe00
+.define DMA_ADDR_HIGH           0xfffffe01
+.define DMA_LENGTH              0xfffffe02
+.define DMA_STATUS              0xfffffe03
+.define DMA_DATA                0xfffffe04
+.define PIPELINE_FLAGS          0xfffffe05
+.define FENCE_COUNTER           0xfffffe06
+.define SCRATCHPAD_0            0xfffffe08
+.define SCRATCHPAD_1            0xfffffe09
+.define FRAG_SHADER_L           0xffffff04
+.define FRAG_SHADER_H           0xffffff05
+.define NUM_VARYINGS            0xffffff06
+.define TILE_OFFSET_X           0xffffff07
+.define TILE_OFFSET_Y           0xffffff08
+.define TILE_WRITEBACK_ADDR_L   0xffffff09
+.define TILE_WRITEBACK_ADDR_H   0xffffff0a
+.define TILE_WRITEBACK_STRIDE   0xffffff0b
+.define TILE_WRITEBACK_START    0xffffff0c
+.define TILE_CLEAR_START        0xffffff0d
+.define VERTEX_VPM_ADDR         0xffffff0e
+.define FENCE                   0xffffff0f
 
-.define PF_TRI_SETUP_RDY 1
-.define PF_TILE_WR_DONE 2
+; PIPELINE_FLAGS bit fields
+.define PF_TRI_SETUP_RDY    1
+.define PF_TILE_WR_DONE     2
 
 .define MAX_CMD 7 ; One plus the highest command code
 
-; ------------------------------------------------------------------------------
+;-------------------------------------------------------------------------------
 ; Main command loop
-; ------------------------------------------------------------------------------
+;-------------------------------------------------------------------------------
 
 _start:             loadi   r6, 1024                 ; Load stack pointer
 
@@ -81,11 +85,9 @@ cmd_loop:           lw      r5, halted               ; Read halted flag
 ; Dispatch on packet type (first byte of header)
                     andi    r4, r1, 255              ; Mask off type byte
                     sltui   r1, r4, MAX_CMD          ; Check if type out of bounds
-                    bz      r1, next_packet          ; Is out of bounds, skip
+                    bz      r1, cmd_loop             ; Is out of bounds, skip
                     lw      r1, command_table(r4)    ; Get subroutine address from table
-                    jalr    r7, r1                   ; Call subroutine
-
-next_packet:        b       cmd_loop
+                    jalr    r0, r1                   ; Jump to handler
 
 command_table:      .word   no_op
                     .word   tile_writeback
@@ -95,25 +97,27 @@ command_table:      .word   no_op
                     .word   clear_tile
                     .word   draw_triangles
 
-
-; ------------------------------------------------------------------------------
+;-------------------------------------------------------------------------------
 ; Read the next 32-bit word from the DMA FIFO, blocking until available.
 ;
 ; Out:      r1  Next command word
-; ------------------------------------------------------------------------------
+;-------------------------------------------------------------------------------
+
 get_next_word:      lw      r1, DMA_STATUS           ; DMA status
                     bz      r1, get_next_word        ; wait until available
                     lw      r1, DMA_DATA
-                    jalr    r0, r7
+                    jalr    r7, r7
 
-; ------------------------------------------------------------------------------
+;-------------------------------------------------------------------------------
 ; No-op command, does nothing but pads out packets to DMA boundary.
-; ------------------------------------------------------------------------------
-no_op:              jalr    r0, r7
+;-------------------------------------------------------------------------------
 
-; ------------------------------------------------------------------------------
-; Write the color tile buffer to memory and wait for it to complete.
-; ------------------------------------------------------------------------------
+no_op:              b       cmd_loop
+
+;-------------------------------------------------------------------------------
+; Write the color tile buffer to memory
+;-------------------------------------------------------------------------------
+
 tile_writeback:     subi    r6, r6, 1
                     sw      r7, (r6)                 ; Push return address on stack
 
@@ -130,13 +134,13 @@ wait_writeback:     lw      r2, PIPELINE_FLAGS       ; Pipeline flags
                     bz      r2, wait_writeback
                     lw      r7, (r6)                 ; Pop return address from stack
                     addi    r6, r6, 1
-                    jalr    r7, r7
+                    b       cmd_loop
 
-; ------------------------------------------------------------------------------
+;-------------------------------------------------------------------------------
 ; Load fragment shader address and varying count.
-; ------------------------------------------------------------------------------
-load_shader_state:
-                    subi    r6, r6, 1
+;-------------------------------------------------------------------------------
+
+load_shader_state:  subi    r6, r6, 1
                     sw      r7, (r6)                 ; Push return address on stack
                     jal     r7, get_next_word
                     sw      r1, FRAG_SHADER_L
@@ -146,13 +150,23 @@ load_shader_state:
                     sw      r1, NUM_VARYINGS
                     lw      r7, (r6)                 ; Pop return address from stack
                     addi    r6, r6, 1
-                    jalr    r0, r7
+                    b       cmd_loop
+
+;-------------------------------------------------------------------------------
+; Hit end of command list, stop reading new ones until next submission.
+;-------------------------------------------------------------------------------
 
 halt:               loadi   r1, 1
                     sw      r1, halted               ; Set halted flag
                     lw      r2, SCRATCHPAD_1         ; End of ring
                     sw      r2, SCRATCHPAD_0         ; Beginning of ring
                     jalr    r0, r7
+                    b       cmd_loop
+
+;-------------------------------------------------------------------------------
+; Configure the top left corner of the next tile to render relative to the
+; framebuffer.
+;-------------------------------------------------------------------------------
 
 set_tile_offset:    subi    r6, r6, 1
                     sw      r7, (r6)                 ; Push return address on stack
@@ -165,16 +179,23 @@ set_tile_offset:    subi    r6, r6, 1
                     lw      r7, (r6)                 ; Pop return address from stack
 
                     addi    r6, r6, 1
-                    jalr    r0, r7
+                    b       cmd_loop
 
-; ------------------------------------------------------------------------------
+;-------------------------------------------------------------------------------
 ; Clear depth and color buffers before first render
-; ------------------------------------------------------------------------------
+;-------------------------------------------------------------------------------
+
 clear_tile:         sw      r0, TILE_CLEAR_START
 wait_clear:         lw      r2, PIPELINE_FLAGS       ; Pipeline flags
                     andi    r2, r2, PF_TILE_WR_DONE  ; Bit 1 is tile writer done
                     bz      r2, wait_clear
-                    jalr    r7, r7
+                    b       cmd_loop
+
+;-------------------------------------------------------------------------------
+; Submit vertices to render.
+; This is currently a placeholder, because there isn't a vertex fetcher or
+; shader, it submits pre-shaded vertex parameter memory addresses directly.
+;-------------------------------------------------------------------------------
 
 draw_triangles:     subi    r6, r6, 1
                     sw      r7, (r6)                 ; Push return address on stack
@@ -204,10 +225,10 @@ wait_fence:         lw      r1, FENCE_COUNTER        ; Read current fence count
 
                     lw      r7, (r6)                 ; Pop return address from stack
                     addi    r6, r6, 1
-                    jalr    r0, r7
+                    b       cmd_loop
 
-; ------------------------------------------------------------------------------
+;-------------------------------------------------------------------------------
 ; Data
-; ------------------------------------------------------------------------------
+;-------------------------------------------------------------------------------
 
 halted:             .word   0
