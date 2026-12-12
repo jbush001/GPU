@@ -63,8 +63,6 @@
 ; Main command loop
 ;-------------------------------------------------------------------------------
 
-_start:             loadi   r6, 1024                 ; Load stack pointer
-
 idle_wait:          lw      r2, SCRATCHPAD_0         ; Beginning of ring
                     lw      r3, SCRATCHPAD_1         ; End of ring
                     beq     r2, r3, idle_wait        ; Buffer empty, wait
@@ -82,7 +80,7 @@ cmd_loop:           lw      r5, halted               ; Read halted flag
 
                     jal     r7, get_next_word        ; Read command header
 
-; Dispatch on packet type (first byte of header)
+                    ; Dispatch on packet type (first byte of header)
                     andi    r4, r1, 255              ; Mask off type byte
                     sltui   r1, r4, MAX_CMD          ; Check if type out of bounds
                     bz      r1, cmd_loop             ; Is out of bounds, skip
@@ -118,10 +116,7 @@ no_op:              b       cmd_loop
 ; Write the color tile buffer to memory
 ;-------------------------------------------------------------------------------
 
-tile_writeback:     subi    r6, r6, 1
-                    sw      r7, (r6)                 ; Push return address on stack
-
-                    jal     r7, get_next_word
+tile_writeback:     jal     r7, get_next_word
                     sw      r1, TILE_WRITEBACK_ADDR_L
                     jal     r7, get_next_word
                     sw      r1, TILE_WRITEBACK_ADDR_H
@@ -132,24 +127,18 @@ tile_writeback:     subi    r6, r6, 1
 wait_writeback:     lw      r2, PIPELINE_FLAGS       ; Pipeline flags
                     andi    r2, r2, PF_TILE_WR_DONE  ; Bit 1 is tile writer done
                     bz      r2, wait_writeback
-                    lw      r7, (r6)                 ; Pop return address from stack
-                    addi    r6, r6, 1
                     b       cmd_loop
 
 ;-------------------------------------------------------------------------------
 ; Load fragment shader address and varying count.
 ;-------------------------------------------------------------------------------
 
-load_shader_state:  subi    r6, r6, 1
-                    sw      r7, (r6)                 ; Push return address on stack
-                    jal     r7, get_next_word
+load_shader_state:  jal     r7, get_next_word
                     sw      r1, FRAG_SHADER_L
                     jal     r7, get_next_word
                     sw      r1, FRAG_SHADER_H
                     jal     r7, get_next_word
                     sw      r1, NUM_VARYINGS
-                    lw      r7, (r6)                 ; Pop return address from stack
-                    addi    r6, r6, 1
                     b       cmd_loop
 
 ;-------------------------------------------------------------------------------
@@ -168,17 +157,11 @@ halt:               loadi   r1, 1
 ; framebuffer.
 ;-------------------------------------------------------------------------------
 
-set_tile_offset:    subi    r6, r6, 1
-                    sw      r7, (r6)                 ; Push return address on stack
-
-                    jal     r7, get_next_word
+set_tile_offset:    jal     r7, get_next_word
                     srli    r2, r1, 16
                     sw      r2, TILE_OFFSET_X
                     andi    r2, r1, 0xffff
                     sw      r2, TILE_OFFSET_Y
-                    lw      r7, (r6)                 ; Pop return address from stack
-
-                    addi    r6, r6, 1
                     b       cmd_loop
 
 ;-------------------------------------------------------------------------------
@@ -197,10 +180,7 @@ wait_clear:         lw      r2, PIPELINE_FLAGS       ; Pipeline flags
 ; shader, it submits pre-shaded vertex parameter memory addresses directly.
 ;-------------------------------------------------------------------------------
 
-draw_triangles:     subi    r6, r6, 1
-                    sw      r7, (r6)                 ; Push return address on stack
-
-                    lw      r4, FENCE_COUNTER        ; Stash the last fence count
+draw_triangles:     lw      r4, FENCE_COUNTER        ; Stash the last fence count
                     jal     r7, get_next_word        ; Get triangle count
                     move    r5, r1                   ; r5 will maintain the count for the rest of this
 triangle_loop:      lw      r1, PIPELINE_FLAGS       ; Pipeline flags
@@ -222,9 +202,6 @@ push_verts:         jal     r7, get_next_word        ; Grab vertex 1 address
 
 wait_fence:         lw      r1, FENCE_COUNTER        ; Read current fence count
                     beq     r1, r4, wait_fence       ; Wait if not received
-
-                    lw      r7, (r6)                 ; Pop return address from stack
-                    addi    r6, r6, 1
                     b       cmd_loop
 
 ;-------------------------------------------------------------------------------
