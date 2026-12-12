@@ -54,22 +54,24 @@ class Axi4IO(implicit cfg: GpuConfig) extends Bundle {
   }))
 }
 
-/** The GPU is a subordinate on this bus, which allows the host to read and
-  * write memory mapped control registers.
+/** Subordinate AXI4-Lite bus for memory-mapped GPU control registers.
+  * Addresses (`AWADDR`/`ARADDR`) are 12-bit local byte offsets
+  * (0x000–0xFFF, 4 KB window); the upstream AXI interconnect translates
+  * the ARM physical base address to offset 0.
   */
 class Axi4LiteIO extends Bundle {
   val writeRequest = Irrevocable(new Bundle {
-    val address = UInt(32.W) // AWADDR (e.g., 12 bits)
+    val address = UInt(12.W) // AWADDR
   })
 
   val writeData = Irrevocable(new Bundle {
-    val data = UInt(32.W) // WDATA (32-bit CSRs)
+    val data = UInt(32.W) // WDATA
   })
 
   val writeResponse = Flipped(Irrevocable(new Bundle {})) // BVALID
 
   val readRequest = Irrevocable(new Bundle {
-    val address = UInt(32.W) // ARADDR
+    val address = UInt(12.W) // ARADDR
   })
 
   val readData = Flipped(Irrevocable(new Bundle {

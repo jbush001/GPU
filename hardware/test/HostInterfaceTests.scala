@@ -30,7 +30,7 @@ class HostInterfaceTests extends AnyFunSuite with ChiselSim with TestHelpers {
 
       // Address
       dut.io.axiSubordinate.writeRequest.valid.poke(true)
-      dut.io.axiSubordinate.writeRequest.bits.address.poke(0xfffffff0L)
+      dut.io.axiSubordinate.writeRequest.bits.address.poke(GpuHostRegisters.Scratchpad0)
       dut.io.axiSubordinate.writeData.valid.poke(false)
       dut.io.axiSubordinate.writeData.bits.data.poke(0)
       dut.io.axiSubordinate.writeRequest.ready.expect(false)
@@ -58,7 +58,7 @@ class HostInterfaceTests extends AnyFunSuite with ChiselSim with TestHelpers {
 
       // Read back value
       dut.io.axiSubordinate.readRequest.valid.poke(true)
-      dut.io.axiSubordinate.readRequest.bits.address.poke(0xfffffff0L)
+      dut.io.axiSubordinate.readRequest.bits.address.poke(GpuHostRegisters.Scratchpad0)
       dut.io.axiSubordinate.readData.ready.poke(true)
       dut.clock.step()
       dut.io.axiSubordinate.readData.valid.expect(true)
@@ -79,7 +79,7 @@ class HostInterfaceTests extends AnyFunSuite with ChiselSim with TestHelpers {
 
       // Address
       dut.io.axiSubordinate.writeRequest.valid.poke(true)
-      dut.io.axiSubordinate.writeRequest.bits.address.poke(0xfffffff0L)
+      dut.io.axiSubordinate.writeRequest.bits.address.poke(GpuHostRegisters.Scratchpad0)
       dut.io.axiSubordinate.writeRequest.ready.expect(true)
       dut.io.axiSubordinate.writeData.ready.expect(true)
       dut.io.axiSubordinate.writeResponse.valid.expect(false)
@@ -95,7 +95,7 @@ class HostInterfaceTests extends AnyFunSuite with ChiselSim with TestHelpers {
 
       // Read back value
       dut.io.axiSubordinate.readRequest.valid.poke(true)
-      dut.io.axiSubordinate.readRequest.bits.address.poke(0xfffffff0L)
+      dut.io.axiSubordinate.readRequest.bits.address.poke(GpuHostRegisters.Scratchpad0)
       dut.io.axiSubordinate.readData.ready.poke(true)
       dut.clock.step()
       dut.io.axiSubordinate.readData.valid.expect(true)
@@ -107,7 +107,7 @@ class HostInterfaceTests extends AnyFunSuite with ChiselSim with TestHelpers {
       //
 
       dut.io.axiSubordinate.writeRequest.valid.poke(true)
-      dut.io.axiSubordinate.writeRequest.bits.address.poke(0xfffffff4L)
+      dut.io.axiSubordinate.writeRequest.bits.address.poke(GpuHostRegisters.Scratchpad1)
       dut.io.axiSubordinate.writeData.valid.poke(true)
       dut.io.axiSubordinate.writeData.bits.data.poke(0xdeadbeef)
       dut.io.axiSubordinate.writeRequest.ready.expect(true)
@@ -125,7 +125,7 @@ class HostInterfaceTests extends AnyFunSuite with ChiselSim with TestHelpers {
 
       // Read back value
       dut.io.axiSubordinate.readRequest.valid.poke(true)
-      dut.io.axiSubordinate.readRequest.bits.address.poke(0xfffffff4L)
+      dut.io.axiSubordinate.readRequest.bits.address.poke(GpuHostRegisters.Scratchpad1)
       dut.io.axiSubordinate.readData.ready.poke(true)
       dut.clock.step()
       dut.io.axiSubordinate.readData.valid.expect(true)

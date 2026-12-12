@@ -368,11 +368,13 @@ class CommandProcessorTests extends AnyFunSuite with ChiselSim with TestHelpers 
           |           sw r0, -256(r0)   ; Write default r0 to output
           |           addi r0, r0, 1
           |           sw r0, -256(r0)   ; Ensure the add result isn't fowarded
+          |           sw r0, -256(r0)   ; Second forwarding branch
+          |           sw r0, -256(r0)   ; Ensure r0 is still 0 in register file
           |           sw r0, -1(r0)     ; Halt
           |""".stripMargin
       ))
 
-      assert(runProgram(dut) == Seq(ControlWrite(0, 0), ControlWrite(0, 0)))
+      assert(runProgram(dut) == Seq.fill(4)(ControlWrite(0, 0)))
     }
   }
 

@@ -20,12 +20,12 @@ import chisel3._
 import chisel3.util._
 
 object GpuHostRegisters {
-  val Scratchpad0 = 0xfffffff0L
-  val Scratchpad1 = 0xfffffff4L
-  val Scratchpad2 = 0xfffffff8L
-  val Scratchpad3 = 0xfffffffcL
-  val HaltCommandProcessor = 0xffffffe0L
-  val LoadProgram = 0xffffffe4L
+  val Scratchpad0 = 0L
+  val Scratchpad1 = 4L
+  val Scratchpad2 = 8L
+  val Scratchpad3 = 12L
+  val HaltCommandProcessor = 16L
+  val LoadProgram = 20L
 }
 
 /** This exposes a register interface to the host for controlling GPU functions.
