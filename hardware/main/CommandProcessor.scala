@@ -307,8 +307,8 @@ class CpPipeline extends Module {
     def isCall: Bool = opcode === CpOpcode.JALR
   }
 
-  val intMem = SyncReadMem(memorySize, UInt(dataWidth.W), SyncReadMem.Undefined)
-  val registerFileReg = Reg(Vec(numRegisters, UInt(dataWidth.W)))
+  val internalMem = SyncReadMem(memorySize, UInt(dataWidth.W), SyncReadMem.Undefined)
+  val regFile = Reg(Vec(numRegisters, UInt(dataWidth.W)))
   val pcReg = Reg(UInt(intAddressWidth.W))
 
   // This logic handles the host loading a program into instruction memory
@@ -339,7 +339,7 @@ class CpPipeline extends Module {
   }
 
   val ifValidReg = RegNext(!io.halt, init = false.B)
-  val ifInstruction = intMem.read(ifNextPc).asTypeOf(new Instruction)
+  val ifInstruction = internalMem.read(ifNextPc).asTypeOf(new Instruction)
   pcReg := ifNextPc
 
   ///////////////////////////////////////////////////////////////////
@@ -356,7 +356,7 @@ class CpPipeline extends Module {
     }.elsewhen (writebackValid && writebackIndex === regIndex) {
       result := writebackData
     }.otherwise {
-      result := registerFileReg(regIndex)
+      result := regFile(regIndex)
     }
 
     result
@@ -373,7 +373,7 @@ class CpPipeline extends Module {
   ))
 
   when (writebackValid) {
-    registerFileReg(writebackIndex) := writebackData
+    regFile(writebackIndex) := writebackData
   }
 
   ///////////////////////////////////////////////////////////////////
@@ -443,7 +443,7 @@ class CpPipeline extends Module {
 
   // Pipeline read/write port, for local load and stores, as well as for the
   // host to write into instruction memory
-  val exMemoryResult = intMem.readWrite(
+  val exMemoryResult = internalMem.readWrite(
     Mux(io.halt, imLoadAddressReg, exMemoryAddress),
     Mux(io.halt, io.loadProgram.bits, idOperand1Reg),
     isLocalLoad || memWriteEn,
@@ -475,5 +475,5 @@ class CpPipeline extends Module {
 
   // r0 is hardwired to zero. By assigning this last, CIRCT will optimize all
   // storage and logic for it away.
-  registerFileReg(0) := 0.U
+  regFile(0) := 0.U
 }
