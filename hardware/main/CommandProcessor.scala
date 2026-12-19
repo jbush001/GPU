@@ -184,8 +184,6 @@ class CommandProcessor(implicit cfg: GpuConfig) extends Module {
 }
 
 /** Reads data from system memory and provides a Decoupled interface.
- * @todo Break large transfers into smaller bursts for efficiency. The DMA can
- *  intelligently perform read ahead.
  * @todo Add a second channel (with associated registers) to support indirect
  *  buffers.
  */
@@ -194,24 +192,48 @@ class CpDma(implicit cfg: GpuConfig) extends Module {
     val memReadPort = new MemReadPort
     val startTransfer = Flipped(Valid(new Bundle {
       val startAddress = UInt(cfg.busAddressBits.W)
-      val length = UInt(6.W)
+      val length = UInt(8.W)
     }))
 
     val dmaData = Decoupled(UInt(32.W))
   })
 
-  // @note This is a pretty large FIFO because it has to accommodate the largest case
-  // command buffer from our test program. This will be reworked.
-  val readFifo = Queue(io.memReadPort.data, entries = 64)
+  val maxBurstLength = 8
+
+  val transferLengthReg = RegInit(0.U(8.W))
+  val nextBurstAddrReg = RegInit(0.U(cfg.busAddressBits.W))
+  val burstPendingReg = RegInit(false.B)
+  val readFifo = Queue(io.memReadPort.data, entries = maxBurstLength)
   val downsizer = Module(new DecoupledDownsizer)
   downsizer.io.wide <> readFifo
   io.dmaData <> downsizer.io.narrow
 
-  // If the FIFO is not empty, don't start a new burst.
-  assert(!(io.startTransfer.valid && readFifo.valid), "Cannot start a new DMA transfer while the read FIFO is not empty")
-  io.memReadPort.burst.valid := io.startTransfer.valid && !readFifo.valid
-  io.memReadPort.burst.bits.address := io.startTransfer.bits.startAddress
-  io.memReadPort.burst.bits.length := io.startTransfer.bits.length
+  val nextBurstLength = Mux(transferLengthReg > maxBurstLength.U,
+    maxBurstLength.U,
+    transferLengthReg)
+
+  when (io.startTransfer.valid && !readFifo.valid) {
+    assert(transferLengthReg === 0.U,
+      "DMA transfer started while a transfer is in progress")
+    nextBurstAddrReg := io.startTransfer.bits.startAddress
+    transferLengthReg := io.startTransfer.bits.length + 1.U
+  }.elsewhen (io.memReadPort.burst.fire) {
+    nextBurstAddrReg := nextBurstAddrReg + (nextBurstLength * 8.U)
+    transferLengthReg := transferLengthReg - nextBurstLength
+  }
+
+  // Start a new burst if the FIFO is empty.
+  io.memReadPort.burst.valid := !readFifo.valid && transferLengthReg =/= 0.U && !burstPendingReg
+  io.memReadPort.burst.bits.address := nextBurstAddrReg
+  io.memReadPort.burst.bits.length := nextBurstLength - 1.U
+
+  when (io.memReadPort.data.fire) {
+    burstPendingReg := false.B
+  }
+  when (io.memReadPort.burst.valid) {
+    assert(!burstPendingReg, "Starting a new burst while another is pending")
+    burstPendingReg := true.B
+  }
 }
 
 /** Adapts the 64-bit data bus to a 32-bit Decoupled interface. */

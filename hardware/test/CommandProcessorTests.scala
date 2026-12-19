@@ -381,34 +381,46 @@ class CommandProcessorTests extends AnyFunSuite with ChiselSim with TestHelpers 
   test("CpDma") {
     simulate(new CpDma) { dut =>
       val rng = new scala.util.Random(42)
-      val busWords = Seq.fill(8)(BigInt(64, rng))
+      val busWords = Seq.fill(32)(BigInt(64, rng))
       val expectedWords = busWords.flatMap(word => Seq(word & 0xffffffffL, word >> 32))
 
-      dut.io.startTransfer.bits.startAddress.poke(0x1234)
+      val baseAddress = 0x1230
+      dut.io.startTransfer.bits.startAddress.poke(baseAddress)
       dut.io.startTransfer.bits.length.poke(busWords.size - 1)
       dut.io.startTransfer.valid.poke(true)
-      assert(dut.io.memReadPort.burst.valid.peek().litToBoolean)
-      assert(dut.io.memReadPort.burst.bits.address.peek().litValue == 0x1234)
-      assert(dut.io.memReadPort.burst.bits.length.peek().litValue == busWords.size - 1)
       dut.clock.step()
       dut.io.startTransfer.valid.poke(false)
 
-      var sent = 0
+      var burstCount = 0
+      var burstAddress = 0
       var received = 0
       var cycles = 0
-      while (received < expectedWords.size && cycles < 100) {
-        val send = sent < busWords.size
-        dut.io.memReadPort.data.valid.poke(send)
-        if (send) {
-          dut.io.memReadPort.data.bits.poke(busWords(sent))
+      while (received < expectedWords.size && cycles < 500) {
+        if (dut.io.memReadPort.burst.valid.peek().litToBoolean) {
+          // Start a new burst.
+          assert(burstCount == 0)
+          burstCount = dut.io.memReadPort.burst.bits.length.peek().litValue.toInt + 1
+          burstAddress = dut.io.memReadPort.burst.bits.address.peek().litValue.toInt
         }
+
+        if (burstCount > 0) {
+          dut.io.memReadPort.data.bits.poke(busWords((burstAddress - baseAddress) / 8))
+          dut.io.memReadPort.data.valid.poke(true)
+        } else {
+          dut.io.memReadPort.data.valid.poke(false)
+        }
+
         val ready = rng.nextBoolean() // Test backpressure by randomly toggling ready signal
         dut.io.dmaData.ready.poke(ready)
 
-        if (send && dut.io.memReadPort.data.ready.peek().litToBoolean) {
-          sent += 1
+        if (burstCount > 0 && dut.io.memReadPort.data.ready.peek().litToBoolean) {
+          // Transfer raw data into CpDma
+          burstCount -= 1
+          burstAddress += 8
         }
+
         if (ready && dut.io.dmaData.valid.peek().litToBoolean) {
+          // Read data out of CpDma
           assert(dut.io.dmaData.bits.peek().litValue == expectedWords(received),
             s"DMA word $received did not match")
           received += 1
@@ -417,8 +429,9 @@ class CommandProcessorTests extends AnyFunSuite with ChiselSim with TestHelpers 
         dut.clock.step()
         cycles += 1
       }
-      assert(sent == busWords.size && received == expectedWords.size,
-        s"DMA timed out after $cycles cycles: sent $sent, received $received")
+
+      assert(burstCount == 0 && received == expectedWords.size,
+        s"DMA timed out after $cycles cycles: remaining burst $burstCount, received $received")
       assert(!dut.io.dmaData.valid.peek().litToBoolean)
     }
   }
